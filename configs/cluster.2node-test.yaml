@@ -1,0 +1,82 @@
+# 2-node test config — node1 acts as both coordinator and a segment host;
+# node2 is a pure segment host. 1 primary instance per host, with cross-host
+# mirroring so a single-host failure loses zero data.
+#
+# Topology:
+#   node1 (coordinator + segment): primary P1 on /data/primary, mirror of P2 on /data/primary_mirror
+#   node2 (segment):               primary P2 on /data/primary, mirror of P1 on /data/primary_mirror
+#
+# WARNING: this layout is for smoke-testing the deployer ONLY. Production clusters
+# need a dedicated coordinator host, dedicated segment hosts, and dedicated XFS
+# volumes per instance — see configs/cluster.example.yaml.
+
+version: "7.4.0"
+admin_user: gpadmin
+admin_password: "change-me-and-store-in-vault"
+
+coordinator:
+  hostname: node1                # MUST match `hostname` output on the box
+  address: node1                 # what the deployer SSHes to (use a private IP if DNS isn't set up)
+
+# No standby — we only have 2 nodes, and the standby would conflict with node2's segment role.
+
+segments:
+  - hostname: node1              # YES, node1 also acts as a segment host
+    address: node1
+  - hostname: node2
+    address: node2
+
+ssh:
+  user: root
+  private_key_path: /root/.ssh/whpg_bootstrap
+  port: 22
+
+edb:
+  subscription_token: ""         # or set $EDB_SUBSCRIPTION_TOKEN
+  os_major: 8                    # set 9 if you're on RHEL/Rocky 9.x
+
+os:
+  disable_selinux: true
+  disable_firewalld: true
+  apply_sysctl: true
+  apply_limits: true
+
+data_dirs:
+  coordinator_dir: /data/coordinator
+  segment_dirs:
+    - /data/primary
+  mirror_dirs:
+    - /data/primary_mirror
+
+initdb:
+  db_name: gpadmin
+  primaries_per_host: 1
+  enable_mirroring: true
+  primary_port_base: 6000
+  mirror_port_base: 7000
+  coordinator_port: 5432
+  encoding: UNICODE
+  allow_root_ebs_test: true      # data dirs resolve to / on root EBS
+  force_reinit: false             # set true to wipe an existing cluster before re-running initdb
+
+# Optional: extensions to install after the cluster is up.
+# Each entry: name (required), package (optional, dnf-installed if set),
+# databases (optional, defaults to initdb.db_name).
+#
+# extensions:
+#   - name: vector
+#     package: warehouse-pg-7-pgvector
+#     databases: [gpadmin]
+#   - name: postgres_fdw          # bundled, no package needed
+#     databases: [gpadmin]
+
+# Optional: add-on CLI packages (no SQL, just tools).
+# These get dnf-installed on every host and /usr/edb/whpg7 is re-chowned
+# to gpadmin afterward. Use this for backup/restore/copy utilities and
+# any other binaries that ship as their own RPM but don't need a
+# CREATE EXTENSION step.
+#
+# addon_packages:
+#   - warehouse-pg-7-gpbackup
+#   - warehouse-pg-7-gprestore
+#   - warehouse-pg-7-gpcopy

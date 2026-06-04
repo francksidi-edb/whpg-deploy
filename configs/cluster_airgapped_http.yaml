@@ -1,0 +1,188 @@
+# ============================================================================
+# whpg-deploy — Sample 2: AIRGAPPED HTTP/HTTPS MIRROR
+# ============================================================================
+#
+# Use case: Datacenter without public internet egress. The cluster hosts
+# can reach an internal nginx/apache mirror that you maintain. The mirror
+# is built once on a host WITH internet (using scripts/airgapped/build-mirror.sh)
+# and then rsync'd to your nginx server.
+#
+# Prerequisites:
+#   1. Mirror built and deployed to your nginx host. See:
+#      scripts/airgapped/README.md
+#   2. nginx/apache serving:
+#      - https://repo.internal.corp/edb-whpg7-mirror/rhel9/
+#      - https://repo.internal.corp/epel/9/
+#   3. Cluster hosts have HTTPS reachability to repo.internal.corp.
+#   4. (Optional) HTTP basic auth password exported as env var if the
+#      mirror requires authentication.
+#
+# Required environment variables (set in .env or shell):
+#   INTERNAL_REPO_PASSWORD   only if airgapped_http.username is set
+#   PXF_S3_SECRET_KEY         only if PXF + S3 is enabled
+#
+# Verification (post-deploy):
+#   journalctl -u dnf-makecache | grep -i 'enterprisedb\|fedoraproject'
+#   -> must be EMPTY (zero outbound traffic to public repos)
+#
+# Run:
+#   ./whpg-deploy --config configs/cluster_airgapped_http.yaml validate
+#   ./whpg-deploy --config configs/cluster_airgapped_http.yaml all
+# ============================================================================
+
+version: "7.4.0"
+admin_user: gpadmin
+admin_password: "admin"
+
+coordinator:
+  hostname: node1
+  address: node1
+standby:
+  hostname: node2
+  address: node2
+segments:
+  - { hostname: node1, address: node1 }
+  - { hostname: node2, address: node2 }
+  - { hostname: node3, address: node3 }
+
+ssh:
+  user: root
+  private_key_path: /root/.ssh/whpg_bootstrap
+  port: 22
+
+# ----- Package source: AIRGAPPED HTTP/HTTPS -----
+# Renders /etc/yum.repos.d/whpg-airgapped.repo on every cluster host
+# pointing at your internal mirror. Zero outbound public-internet traffic.
+#
+# To build the mirror tree, run on a host WITH internet access:
+#   EDB_SUBSCRIPTION_TOKEN=<your token> OS_MAJOR=9 \
+#     ./scripts/airgapped/build-mirror.sh
+# Then rsync the output ./whpg-mirror/ tree to your nginx server.
+edb:
+  source: airgapped_http
+  os_major: 9
+  airgapped_http:
+    # Required: where repodata/repomd.xml lives for the WHPG packages.
+    base_url: "https://repo.internal.corp/edb-whpg7-mirror/rhel9"
+
+    # Strongly recommended: GPG signature verification.
+    gpg_check: true
+    gpg_key_url: "https://repo.internal.corp/edb-whpg7-mirror/RPM-GPG-KEY-EDB"
+
+    # Optional: HTTP basic auth (uncomment if your mirror is protected).
+    # The deployer reads the password from $INTERNAL_REPO_PASSWORD —
+    # never put the password in this YAML. Leave commented out for
+    # public read-only mirrors.
+    # username: "deploy"
+    # password_env: "INTERNAL_REPO_PASSWORD"
+
+    # Required: WHPG depends on a few EPEL packages (libuv, libyaml,
+    # libzstd) — your mirror needs to ship those too. The build-mirror.sh
+    # script populates this directory automatically.
+    epel_base_url:    "https://repo.internal.corp/epel/9"
+    epel_gpg_key_url: "https://repo.internal.corp/epel/RPM-GPG-KEY-EPEL-9"
+
+    # Defaults to true. Set false ONLY for self-signed certs in dev.
+    # Production: push your CA cert to /etc/pki/ca-trust/source/anchors/
+    # via your provisioning tool instead.
+    ssl_verify: true
+
+os:
+  disable_selinux: true
+  disable_firewalld: true
+  apply_sysctl: true
+  apply_limits: true
+  configure_etc_hosts: true
+  enable_cgroup_v2: true
+  reboot_after_osprep: false
+
+data_dirs:
+  coordinator_dir: /data/coordinator
+  segment_dirs:
+    - /data/primary
+    - /data/primary1
+  mirror_dirs:
+    - /data/primary_mirror
+    - /data/primary_mirror1
+
+initdb:
+  db_name: gpadmin
+  primaries_per_host: 2
+  enable_mirroring: true
+  primary_port_base: 6000
+  mirror_port_base: 7000
+  coordinator_port: 5432
+  encoding: UNICODE
+  allow_root_ebs_test: false
+  force_reinit: false
+
+# Same addon packages and extensions as online — they all install via dnf
+# from your internal mirror once whpg-deploy has rendered the .repo file.
+# IMPORTANT: your mirror must contain these packages! Use build-mirror.sh's
+# EXTENSIONS env var to control which extensions are pulled.
+addon_packages:
+  - whpg-backup
+  - whpg7-flow-server
+  - edb-whpg-copy
+
+extensions:
+  - name: vector
+    package: edb-whpg7-pgvector
+    databases: [gpadmin]
+
+  - name: vchord
+    package: edb-whpg7-vectorchord
+    databases: [gpadmin]
+    requires_restart: true
+
+  - name: pgaudit
+    package: edb-whpg7-pgaudit
+    databases: [gpadmin]
+    requires_restart: true
+
+  - name: pgaa
+    package: edb-whpg7-pgaa
+    databases: [gpadmin]
+    requires_restart: true
+    library_name: pgaa,pgfs
+    cascade: true
+    systemd_service: seafowl
+
+  # PXF often points at an internal MinIO instance in airgapped sites.
+  - name: pxf
+    package: edb-whpg7-pxf
+    databases: [gpadmin]
+    java_package: java-17-openjdk-headless
+    pxf_init: true
+    pxf_base: /usr/local/pxf-base
+    pxf_servers:
+      - name: minio
+        endpoint: "http://minio.internal.corp:9000"
+        access_key: "minioadmin"
+        secret_key_env: PXF_S3_SECRET_KEY
+        path_style_access: true
+
+  - name: diskquota
+    package: edb-whpg7-diskquota
+    library_name: diskquota-2.3
+    requires_restart: true
+    create_database: true
+    databases: [gpadmin]
+    init_function: diskquota.init_table_size_table
+
+perftest:
+  enabled: true
+  disk_test: true
+  network_test: true
+  test_size_mb: 1024
+  net_rounds: 1
+
+# Internal observability stack — point at your in-DC Prometheus + Loki.
+wem:
+  enabled: true
+  port: 8080
+  observability:
+    enabled: true
+    prometheus_endpoint: "http://prometheus.internal.corp:9090/api/v1/write"
+    loki_endpoint:       "http://loki.internal.corp:3100/loki/api/v1/push"
+

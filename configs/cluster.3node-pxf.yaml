@@ -1,0 +1,102 @@
+# whpg-deploy 3-node test config
+# Topology:
+#   node1 = coordinator + segment   (2 primaries, 2 mirrors)
+#   node2 = standby coordinator + segment   (2 primaries, 2 mirrors)
+#   node3 = segment                  (2 primaries, 2 mirrors)
+# Total: 6 primaries + 6 mirrors with cross-host mirroring.
+
+version: "7.4.0"
+admin_user: gpadmin
+admin_password: "admin"
+
+coordinator:
+  hostname: node1
+  address: node1
+
+standby:
+  hostname: node2
+  address: node2
+
+segments:
+  - hostname: node1
+    address: node1
+  - hostname: node2
+    address: node2
+  - hostname: node3
+    address: node3
+
+ssh:
+  user: root
+  private_key_path: /root/.ssh/whpg_bootstrap
+  port: 22
+
+edb:
+  subscription_token: ""
+  os_major: 9
+
+os:
+  disable_selinux: true
+  disable_firewalld: true
+  apply_sysctl: true
+  apply_limits: true
+
+data_dirs:
+  coordinator_dir: /data/coordinator
+  segment_dirs:
+    - /data/primary
+    - /data/primary1
+  mirror_dirs:
+    - /data/primary_mirror
+    - /data/primary_mirror1
+
+initdb:
+  db_name: gpadmin
+  primaries_per_host: 2
+  enable_mirroring: true
+  primary_port_base: 6000
+  mirror_port_base: 7000
+  coordinator_port: 5432
+  encoding: UNICODE
+  allow_root_ebs_test: true
+  force_reinit: true
+
+addon_packages:
+  - whpg-backup
+  - whpg7-flow-server
+  - edb-whpg-copy
+
+extensions:
+  - name: vector
+    package: edb-whpg7-pgvector
+    databases: [gpadmin]
+
+  - name: vchord
+    package: edb-whpg7-vectorchord
+    databases: [gpadmin]
+    requires_restart: true
+
+  - name: pgaudit
+    package: edb-whpg7-pgaudit
+    databases: [gpadmin]
+    requires_restart: true
+
+  - name: pgaa
+    package: edb-whpg7-pgaa
+    databases: [gpadmin]
+    requires_restart: true
+    library_name: pgaa,pgfs
+    cascade: true
+    systemd_service: seafowl
+
+  - name: pxf
+    package: edb-whpg7-pxf
+    databases: [gpadmin]
+    java_package: java-17-openjdk-headless
+    pxf_init: true
+    pxf_base: /usr/local/pxf-base
+    pxf_servers:
+      - name: minio
+        endpoint: "http://172.31.26.242:9000"
+        access_key: "minioadmin"
+        secret_key_env: PXF_S3_SECRET_KEY
+        path_style_access: true

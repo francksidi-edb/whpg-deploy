@@ -1,0 +1,64 @@
+# Test cluster config — root EBS only, 1 primary + 1 mirror per segment host.
+#
+# WARNING: this layout is for smoke-testing the deployer ONLY. Production clusters
+# must use dedicated XFS volumes for each segment instance — see configs/cluster.example.yaml.
+# The `allow_root_ebs_test: true` flag below opts you in to the unsafe layout.
+#
+# Topology assumed: 1 coordinator + 1 standby + 3 segments. Each segment node will host
+# 1 primary instance and 1 mirror of a different segment host's primary, placed by
+# gpinitsystem in spread mode (every host's mirror lives on a different host than its primary).
+# That means a single segment-host failure loses 0 data and the cluster keeps serving.
+
+version: "7.4.0"
+admin_user: gpadmin
+admin_password: "change-me-and-store-in-vault"
+
+coordinator:
+  hostname: cdw
+  address: 10.0.0.10
+
+standby:
+  hostname: scdw
+  address: 10.0.0.11
+
+segments:
+  - hostname: sdw1
+    address: 10.0.0.21
+  - hostname: sdw2
+    address: 10.0.0.22
+  - hostname: sdw3
+    address: 10.0.0.23
+
+ssh:
+  user: root
+  private_key_path: ~/.ssh/whpg_bootstrap
+  port: 22
+
+edb:
+  subscription_token: ""    # or set $EDB_SUBSCRIPTION_TOKEN
+  os_major: 8
+
+os:
+  disable_selinux: true
+  disable_firewalld: true
+  apply_sysctl: true
+  apply_limits: true
+
+# All three paths live on root EBS (/) for this test. Each must already be on XFS
+# (root volumes on RHEL/Rocky 8.7+ default to XFS, so this should "just work" on EBS).
+data_dirs:
+  coordinator_dir: /data/coordinator
+  segment_dirs:
+    - /data/primary
+  mirror_dirs:
+    - /data/primary_mirror
+
+initdb:
+  db_name: gpadmin
+  primaries_per_host: 1
+  enable_mirroring: true
+  primary_port_base: 6000      # primary listens on 6000
+  mirror_port_base: 7000       # mirror listens on 7000
+  coordinator_port: 5432
+  encoding: UNICODE
+  allow_root_ebs_test: true    # required because data_dirs above resolve to /

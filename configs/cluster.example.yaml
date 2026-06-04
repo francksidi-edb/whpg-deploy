@@ -1,0 +1,59 @@
+# Example cluster definition for whpg-deploy
+# Run with: EDB_SUBSCRIPTION_TOKEN=xxx ./whpg-deploy all -c cluster.yaml
+
+version: "7.4.0"
+admin_user: gpadmin
+admin_password: "set-me-and-store-in-vault"
+
+coordinator:
+  hostname: cdw
+  address: 10.0.0.10
+  interfaces: [cdw-1, cdw-2]
+
+standby:
+  hostname: scdw
+  address: 10.0.0.11
+  interfaces: [scdw-1, scdw-2]
+
+segments:
+  - hostname: sdw1
+    address: 10.0.0.21
+    interfaces: [sdw1-1, sdw1-2]
+  - hostname: sdw2
+    address: 10.0.0.22
+    interfaces: [sdw2-1, sdw2-2]
+  - hostname: sdw3
+    address: 10.0.0.23
+    interfaces: [sdw3-1, sdw3-2]
+
+ssh:
+  user: root
+  private_key_path: ~/.ssh/whpg_bootstrap
+  port: 22
+
+edb:
+  # Leave empty to read from $EDB_SUBSCRIPTION_TOKEN
+  subscription_token: ""
+  os_major: 8   # 8 for RHEL/Rocky/Oracle 8.7+, 9 for 9.x
+
+os:
+  disable_selinux: true
+  disable_firewalld: true
+  apply_sysctl: true
+  apply_limits: true
+
+data_dirs:
+  coordinator_dir: /data/coordinator
+  segment_dirs:
+    - /data/primary
+    - /data/mirror
+
+initdb:
+  db_name: gpadmin
+  primaries_per_host: 1
+  enable_mirroring: true
+  primary_port_base: 6000
+  mirror_port_base: 7000
+  coordinator_port: 5432
+  encoding: UNICODE
+  allow_root_ebs_test: false   # production: data must be on dedicated XFS volumes

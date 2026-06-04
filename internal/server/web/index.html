@@ -1,0 +1,1533 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>whpg-deploy</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij4KICA8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgtODYyLCAxOCkiPgogICAgPHBhdGggZmlsbD0iY3VycmVudENvbG9yIiBkPSJNMTA2MC43LDIuMTJjLTMwLjk4LDIuMzctNTYuMDMsMjcuMDktNTguNzQsNTguMDYtMi44OCwzMy4zNSwxOS45OCw2MS45Niw1MC45Niw2OC4yMnY2MS42MmMwLDIuNTQtMi4wMyw0LjQtNC40LDQuNGgtMTYuNzZjLTIuNTQsMC00LjQtMi4wMy00LjQtNC40di00NC4zNWMwLTcuMjgtNS45Mi0xMy4zNy0xMy4zNy0xMy4zN2gtNDkuOTRjLTcuMjgsMC0xMy4zNyw1LjkyLTEzLjM3LDEzLjM3djQ0LjM1YzAsMi41NC0yLjAzLDQuNC00LjQsNC40aC0xNi43NmMtMi4zNywwLTQuNC0yLjAzLTQuNC00LjR2LTk3LjE3bDczLjQ3LTczLjQ3YzEuNjktMS42OSwxLjY5LTQuNTcsMC02LjI2bC0xMS44NS0xMS44NWMtMS42OS0xLjY5LTQuNTctMS42OS02LjI2LDBsLTEyNS4yNywxMjUuMjdjLTEuNjksMS42OS0xLjY5LDQuNTcsMCw2LjI2bDExLjg1LDExLjg1YzEuNjksMS42OSw0LjU3LDEuNjksNi4yNiwwbDI2LjA3LTI2LjI0djg4LjM3YzAsNy4yOCw1LjkyLDEzLjM3LDEzLjM3LDEzLjM3aDUwLjExYzcuMjgsMCwxMy4zNy01LjkyLDEzLjM3LTEzLjM3di00NC4zNWMwLTIuNTQsMi4wMy00LjQsNC40LTQuNGgxNi43NmMyLjM3LDAsNC40LDIuMDMsNC40LDQuNHY0NC4zNWMwLDcuMjgsNS45MiwxMy4zNywxMy4zNywxMy4zN2g1MC4xMWM3LjI4LDAsMTMuMzctNS45MiwxMy4zNy0xMy4zN3YtOTguMTljMC0yLjU0LTIuMDMtNC40LTQuNC00LjRoLTcuNDVjLTIwLjk5LDAtMzguNzctMTYuNTktMzkuMjctMzcuNTgtLjUxLTIxLjY3LDE3LjQ0LTM5LjYxLDM5LjExLTM5LjEsMjAuOTkuMzQsMzcuNTgsMTguMjgsMzcuNTgsMzkuMjd2MTIzLjQxYzAsMi41NCwyLjAzLDQuNCw0LjQsNC40aDE2Ljc2YzIuNTQsMCw0LjQtMi4wMyw0LjQtNC40di0xMjQuMjZjLS4xNy0zNi45LTMxLjQ5LTY2LjUzLTY5LjA3LTYzLjgyWiIvPgogICAgPGNpcmNsZSBmaWxsPSJjdXJyZW50Q29sb3IiIGN4PSIxMDY1LjYxIiBjeT0iNjUuOTQiIHI9IjEyLjciLz4KICA8L2c+Cjwvc3ZnPgo=" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* Page surfaces */
+    --page-bg:        #f5f6f7;
+    --card-bg:        #ffffff;
+    --rail-top:       #1f2937;          /* dark band atop the sidebar (matches reference) */
+    --rail-accent:    #14b8a6;          /* teal, used for sidebar logo backdrop and active items */
+    --rail-accent-2:  #0d9488;          /* deeper teal for hover */
+
+    /* Borders & dividers */
+    --border:         #e5e7eb;
+    --border-strong:  #d1d5db;
+
+    /* Text */
+    --ink:            #111827;
+    --ink-2:          #374151;
+    --ink-3:          #6b7280;
+    --ink-4:          #9ca3af;
+
+    /* Status */
+    --ok:             #10b981;
+    --ok-bg:          #ecfdf5;
+    --warn:           #d97706;
+    --warn-bg:        #fffbeb;
+    --err:            #dc2626;
+    --err-bg:         #fef2f2;
+    --info:           #2563eb;
+    --info-bg:        #eff6ff;
+
+    /* Console (kept dark — log output is monospace and reads better on dark) */
+    --console-bg:     #0f172a;
+    --console-bg-2:   #1e293b;
+    --console-rule:   #334155;
+    --console-ink:    #e2e8f0;
+    --console-ink-2:  #94a3b8;
+    --console-ink-3:  #64748b;
+
+    /* Type */
+    --sans:  'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    --mono:  'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: var(--sans);
+    font-size: 14px;
+    color: var(--ink);
+    background: var(--page-bg);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  ::selection { background: var(--rail-accent); color: white; }
+
+  /* ---------------- Layout ---------------- */
+  .app {
+    display: grid;
+    grid-template-columns: 240px 1fr;
+    height: 100vh;
+  }
+
+  /* ---------------- Sidebar ---------------- */
+  aside.sidebar {
+    background: var(--card-bg);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .brand-bar {
+    height: 60px;
+    background: var(--rail-top);
+    display: flex;
+    align-items: center;
+    padding: 0 18px;
+    color: white;
+    position: relative;
+  }
+  .brand-bar .badge {
+    width: 38px;
+    height: 38px;
+    background: var(--rail-accent);
+    display: grid;
+    place-items: center;
+    border-radius: 4px;
+    margin-right: 12px;
+    flex-shrink: 0;
+  }
+  .brand-bar .badge svg { fill: white; width: 22px; height: 22px; }
+  .brand-bar .name {
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: 0.02em;
+  }
+  .brand-bar .name small {
+    display: block;
+    font-weight: 400;
+    font-size: 11px;
+    opacity: 0.7;
+    margin-top: 1px;
+  }
+
+  .nav {
+    padding: 14px 8px;
+    flex: 1;
+  }
+  .nav-section {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--ink-4);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    padding: 12px 14px 6px;
+  }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 14px;
+    border-radius: 6px;
+    color: var(--ink-2);
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.1s, color 0.1s;
+    font-size: 13.5px;
+    font-weight: 500;
+    position: relative;
+  }
+  .nav-item:hover { background: var(--page-bg); }
+  .nav-item.active {
+    background: rgba(20, 184, 166, 0.10);
+    color: var(--rail-accent-2);
+    font-weight: 600;
+  }
+  .nav-item.active::before {
+    content: '';
+    position: absolute;
+    left: -8px;
+    top: 6px;
+    bottom: 6px;
+    width: 3px;
+    background: var(--rail-accent);
+    border-radius: 0 2px 2px 0;
+  }
+  .nav-item .icon {
+    width: 16px; height: 16px;
+    color: currentColor;
+    flex-shrink: 0;
+  }
+  .nav-item .step-num {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--ink-4);
+    font-variant-numeric: tabular-nums;
+  }
+  .nav-item .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-left: 8px;
+    background: var(--ink-4);
+    flex-shrink: 0;
+  }
+  .nav-item[data-status="running"] .status-dot {
+    background: var(--rail-accent);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .nav-item[data-status="ok"] .status-dot     { background: var(--ok); }
+  .nav-item[data-status="failed"] .status-dot { background: var(--err); }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%      { opacity: 0.4; transform: scale(0.7); }
+  }
+
+  /* ---------------- Main ---------------- */
+  main.content {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .topbar {
+    height: 60px;
+    background: var(--card-bg);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 28px;
+    flex-shrink: 0;
+  }
+  .topbar h1 {
+    font-size: 18px;
+    font-weight: 700;
+    margin: 0;
+    color: var(--ink);
+  }
+  .topbar .stream-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink-3);
+    font-size: 12.5px;
+  }
+  .topbar .stream-status .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--ink-4);
+  }
+  .topbar .stream-status[data-state="ok"]  .dot { background: var(--ok); box-shadow: 0 0 0 4px var(--ok-bg); }
+  .topbar .stream-status[data-state="err"] .dot { background: var(--err); box-shadow: 0 0 0 4px var(--err-bg); }
+
+  .body {
+    padding: 24px 28px;
+    overflow-y: auto;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  /* Cluster summary cards */
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 14px;
+  }
+  .stat-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 18px;
+  }
+  .stat-card .label {
+    font-size: 11.5px;
+    color: var(--ink-3);
+    font-weight: 500;
+    margin-bottom: 6px;
+  }
+  .stat-card .value {
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .stat-card .value.muted { color: var(--ink-3); }
+
+  /* Action bar */
+  .actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  button.btn {
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 8px 14px;
+    border: 1px solid var(--border-strong);
+    background: var(--card-bg);
+    color: var(--ink-2);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.1s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  button.btn:hover:not(:disabled) {
+    background: var(--page-bg);
+    border-color: var(--ink-4);
+  }
+  button.btn:active:not(:disabled) { transform: translateY(1px); }
+  button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.btn.primary {
+    background: var(--rail-accent);
+    color: white;
+    border-color: var(--rail-accent);
+  }
+  button.btn.primary:hover:not(:disabled) {
+    background: var(--rail-accent-2);
+    border-color: var(--rail-accent-2);
+  }
+  button.btn.danger:hover:not(:disabled) {
+    color: var(--err);
+    border-color: var(--err);
+  }
+  button.btn .icon { width: 14px; height: 14px; }
+
+  /* Step detail card */
+  .step-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .step-card-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .step-card-header .title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .step-card-header h2 {
+    font-size: 15px;
+    font-weight: 600;
+    margin: 0;
+    color: var(--ink);
+  }
+  .step-card-header .desc {
+    font-size: 12.5px;
+    color: var(--ink-3);
+    margin-top: 2px;
+  }
+  .step-card-header .step-index {
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    background: var(--page-bg);
+    display: grid;
+    place-items: center;
+    font-weight: 600;
+    color: var(--ink-3);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  .badge-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 14px;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  .badge-status[data-status="pending"] { background: var(--page-bg);  color: var(--ink-3); }
+  .badge-status[data-status="running"] { background: var(--info-bg);  color: var(--info); }
+  .badge-status[data-status="ok"]      { background: var(--ok-bg);    color: var(--ok); }
+  .badge-status[data-status="failed"]  { background: var(--err-bg);   color: var(--err); }
+  .badge-status .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: currentColor;
+  }
+  .badge-status[data-status="running"] .dot { animation: pulse 1.2s ease-in-out infinite; }
+
+  /* Console */
+  .console {
+    flex: 1;
+    background: var(--console-bg);
+    overflow-y: auto;
+    padding: 14px 20px 30px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    min-height: 0;
+  }
+  .console .empty {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    color: var(--console-ink-3);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    font-style: italic;
+  }
+  .log-line {
+    display: grid;
+    grid-template-columns: 88px 50px 1fr;
+    gap: 12px;
+    color: var(--console-ink);
+    padding: 1px 0;
+    word-break: break-word;
+  }
+  .log-line .ts  { color: var(--console-ink-3); }
+  .log-line .lvl {
+    text-transform: uppercase;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    align-self: center;
+  }
+  .log-line.info  .lvl { color: var(--console-ink-2); }
+  .log-line.warn  .lvl { color: #f59e0b; }
+  .log-line.error .lvl { color: #f87171; }
+  .log-line.warn  .msg { color: #fcd34d; }
+  .log-line.error .msg { color: #fca5a5; }
+  .log-line .msg .arrow { color: #2dd4bf; font-weight: 700; }
+  .log-line .msg .host  { color: #93c5fd; }
+
+  .console-footer {
+    border-top: 1px solid var(--border);
+    padding: 10px 20px;
+    background: var(--card-bg);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--ink-3);
+  }
+  .console-footer .right { display: flex; gap: 16px; align-items: center; }
+  .console-footer button.link {
+    background: none;
+    border: none;
+    color: var(--ink-3);
+    font-family: var(--sans);
+    font-size: 12px;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 4px;
+  }
+  .console-footer button.link:hover { background: var(--page-bg); color: var(--ink); }
+  .console-footer button.link.on { color: var(--rail-accent-2); font-weight: 500; }
+
+  /* Scrollbars (subtle) */
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 6px; }
+  ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  .console::-webkit-scrollbar-thumb { background: #334155; }
+  .console::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+  /* responsive */
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    aside.sidebar { max-height: 50vh; }
+  }
+
+  /* ─── View tabs (Pipeline / Wizard) ─────────────────────────────────── */
+  .view-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--ink-line); }
+  .view-tab {
+    padding: 8px 16px; font-size: 13px; font-weight: 500;
+    cursor: pointer; color: var(--ink-3); border-bottom: 2px solid transparent;
+    transition: color 0.1s, border-color 0.1s; user-select: none;
+  }
+  .view-tab:hover { color: var(--ink-2); }
+  .view-tab.active { color: var(--ink-1); border-bottom-color: var(--brand); }
+
+  /* ─── Wizard layout ─────────────────────────────────────────────────── */
+  .wizard-layout {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 16px; height: 100%;
+  }
+  @media (max-width: 1100px) { .wizard-layout { grid-template-columns: 1fr; } }
+
+  .wizard-form, .wizard-preview {
+    background: var(--card-bg); border: 1px solid var(--ink-line); border-radius: 6px;
+    overflow: hidden; display: flex; flex-direction: column;
+  }
+  .wizard-form > .body, .wizard-preview > .body {
+    padding: 16px; overflow-y: auto; flex: 1;
+  }
+  .wizard-form > .header, .wizard-preview > .header {
+    padding: 10px 16px; font-size: 11px; font-weight: 600; letter-spacing: 1.5px;
+    color: var(--ink-3); background: var(--bg-soft); border-bottom: 1px solid var(--ink-line);
+  }
+  .wizard-form > .footer {
+    padding: 10px 16px; border-top: 1px solid var(--ink-line); display: flex;
+    gap: 8px; justify-content: flex-end; background: var(--bg-soft);
+  }
+
+  /* Form section grouping */
+  .form-section { margin-bottom: 18px; }
+  .form-section h4 {
+    font-size: 11px; font-weight: 600; letter-spacing: 1.5px;
+    color: var(--ink-3); margin: 0 0 8px; text-transform: uppercase;
+  }
+  .form-row { display: flex; gap: 10px; margin-bottom: 8px; align-items: flex-end; }
+  .form-row > .field { flex: 1; }
+  .form-row label {
+    display: block; font-size: 10px; font-weight: 600; color: var(--ink-3);
+    margin-bottom: 3px; letter-spacing: 0.5px;
+  }
+  .form-row input[type="text"], .form-row input[type="number"], .form-row select {
+    width: 100%; padding: 6px 8px; font-size: 13px;
+    border: 1px solid var(--ink-line); border-radius: 4px; background: var(--bg);
+    color: var(--ink-1); font-family: inherit;
+  }
+  .form-row input:focus, .form-row select:focus {
+    outline: none; border-color: var(--brand);
+  }
+
+  /* Checkbox row */
+  .form-check {
+    display: flex; align-items: center; gap: 8px; padding: 4px 0;
+    font-size: 13px; cursor: pointer;
+  }
+  .form-check input[type="checkbox"] { margin: 0; cursor: pointer; }
+  .form-check .hint {
+    font-size: 11px; color: var(--ink-3); margin-left: auto;
+  }
+
+  /* Buttons */
+  .wizard-btn {
+    padding: 6px 14px; font-size: 13px; font-weight: 500; cursor: pointer;
+    border: 1px solid var(--ink-line); border-radius: 4px; background: var(--bg);
+    color: var(--ink-1); transition: background 0.1s, border-color 0.1s;
+  }
+  .wizard-btn:hover:not(:disabled) { background: var(--bg-soft); }
+  .wizard-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .wizard-btn.primary {
+    background: var(--brand); color: white; border-color: var(--brand);
+  }
+  .wizard-btn.primary:hover:not(:disabled) { filter: brightness(1.1); }
+
+  /* YAML preview (right pane) */
+  .yaml-preview {
+    font-family: 'Menlo', 'Monaco', 'Consolas', monospace;
+    font-size: 12px; line-height: 1.5; white-space: pre; overflow: auto;
+    padding: 12px; background: #1F2937; color: #E5E7EB;
+    border-radius: 4px; height: 100%; box-sizing: border-box;
+    margin: 0;
+  }
+  .yaml-preview-empty {
+    padding: 20px; text-align: center; color: var(--ink-3);
+    font-size: 13px; font-style: italic;
+  }
+
+  /* Validation banner */
+  .form-error {
+    padding: 8px 12px; background: #FEE2E2; color: #991B1B;
+    border: 1px solid #FCA5A5; border-radius: 4px; font-size: 12px;
+    margin-bottom: 12px;
+  }
+  .form-success {
+    padding: 8px 12px; background: #D1FAE5; color: #065F46;
+    border: 1px solid #6EE7B7; border-radius: 4px; font-size: 12px;
+    margin-bottom: 12px;
+  }
+  .form-success code {
+    background: rgba(0,0,0,0.08); padding: 1px 4px; border-radius: 2px; font-size: 11px;
+  }
+
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "react":     "https://esm.sh/react@18.3.1",
+    "react-dom": "https://esm.sh/react-dom@18.3.1",
+    "react-dom/client": "https://esm.sh/react-dom@18.3.1/client"
+  }
+}
+</script>
+
+<script type="module">
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createRoot } from 'react-dom/client';
+
+const STEP_META = {
+  'preflight':  { label: 'Preflight Validation',  desc: 'OS · RAM · XFS filesystem' },
+  'osprep':     { label: 'OS Preparation',        desc: 'sysctl · limits · gpadmin · SELinux · /etc/hosts · cgroup v2' },
+  'install':    { label: 'Package Installation',  desc: 'EDB repo · warehouse-pg-7 · clients' },
+  'ssh-keys':   { label: 'Passwordless SSH',      desc: 'gpadmin keys · gpssh-exkeys' },
+  'datadirs':   { label: 'Data Directories',      desc: 'mkdir + chown coordinator/primary/mirror' },
+  'verify':     { label: 'Cluster Verification',  desc: 'gpssh fan-out smoke test' },
+  'initdb':     { label: 'Initialize Database',   desc: 'gpinitsystem · gpinitstandby' },
+  'resgroup':   { label: 'Resource Group Manager', desc: 'gp_resource_manager = group-v2 · gpstop -far' },
+  'extensions': { label: 'Install Add-ons',       desc: 'addon_packages · extensions · dnf install · chown · CREATE EXTENSION' },
+  'smoketest':  { label: 'Validate Installation', desc: 'psql · gp_segment_configuration · health' },
+  'perftest':   { label: 'Performance Test',      desc: 'gpcheckperf disk + network benchmarks (optional)' },
+  'prometheus': { label: 'Prometheus Server',     desc: 'metrics backend · remote-write receiver' },
+  'loki':       { label: 'Loki Server',           desc: 'log backend · /loki/api/v1/push' },
+  'collector':  { label: 'Observability Collector', desc: 'edb-whpg-observability-collector · alloy → Prometheus + Loki' },
+  'wem':        { label: 'WHPG Enterprise Manager', desc: 'whpg-enterprise-manager · web portal · wem doctor' },
+};
+const STEP_ORDER = ['preflight','osprep','install','ssh-keys','datadirs','verify','initdb','resgroup','extensions','smoketest','perftest','prometheus','loki','collector','wem'];
+
+function fmtTime(ts) {
+  const d = new Date(ts);
+  return d.toTimeString().slice(0,8) + '.' + String(d.getMilliseconds()).padStart(3,'0');
+}
+
+function renderMessage(msg) {
+  const hostMatch = msg.match(/^\[([^\]]+)\]\s*(.*)$/);
+  if (hostMatch) {
+    return [
+      React.createElement('span', { className: 'host', key: 'h' }, '[' + hostMatch[1] + ']'),
+      ' ',
+      hostMatch[2]
+    ];
+  }
+  if (msg.startsWith('==>')) {
+    return [
+      React.createElement('span', { className: 'arrow', key: 'a' }, '==>'),
+      msg.slice(3)
+    ];
+  }
+  return msg;
+}
+
+// Inline SVG icons (Lucide-style stroke icons, no external deps)
+const Icon = {
+  shield:   () => React.createElement('svg', { className: 'icon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round' }, React.createElement('path', { d: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' })),
+  cog:      () => React.createElement('svg', { className: 'icon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round' }, React.createElement('circle', { cx: '12', cy: '12', r: '3' }), React.createElement('path', { d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z' })),
+  package:  () => React.createElement('svg', { className: 'icon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round' }, React.createElement('path', { d: 'M16.5 9.4 7.55 4.24M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z' }), React.createElement('polyline', { points: '3.27 6.96 12 12.01 20.73 6.96' }), React.createElement('line', { x1: '12', y1: '22.08', x2: '12', y2: '12' })),
+  key:      () => React.createElement('svg', { className: 'icon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round' }, React.createElement('path', { d: 'M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4' })),
+  folder:   () => React.createElement('svg', { className: 'icon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round' }, React.createElement('path', { d: 'M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z' })),
+  check:    () => React.createElement('svg', { className: 'icon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round' }, React.createElement('path', { d: 'M22 11.08V12a10 10 0 1 1-5.93-9.14' }), React.createElement('polyline', { points: '22 4 12 14.01 9 11.01' })),
+  database: () => React.createElement('svg', { className: 'icon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round' }, React.createElement('ellipse', { cx: '12', cy: '5', rx: '9', ry: '3' }), React.createElement('path', { d: 'M21 12c0 1.66-4 3-9 3s-9-1.34-9-3' }), React.createElement('path', { d: 'M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5' })),
+  play:     () => React.createElement('svg', { className: 'icon', viewBox: '0 0 24 24', fill: 'currentColor' }, React.createElement('path', { d: 'M8 5v14l11-7z' })),
+  square:   () => React.createElement('svg', { className: 'icon', viewBox: '0 0 24 24', fill: 'currentColor' }, React.createElement('rect', { x: '6', y: '6', width: '12', height: '12', rx: '1' })),
+  refresh:  () => React.createElement('svg', { className: 'icon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round' }, React.createElement('polyline', { points: '23 4 23 10 17 10' }), React.createElement('polyline', { points: '1 20 1 14 7 14' }), React.createElement('path', { d: 'M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15' })),
+};
+
+const STEP_ICONS = {
+  'preflight':  Icon.shield,
+  'osprep':     Icon.cog,
+  'install':    Icon.package,
+  'ssh-keys':   Icon.key,
+  'datadirs':   Icon.folder,
+  'verify':     Icon.check,
+  'initdb':     Icon.database,
+  'extensions': Icon.package,
+  'smoketest':  Icon.check,
+  'perftest':   Icon.cog,
+  'prometheus': Icon.cog,
+  'loki':       Icon.cog,
+  'collector':  Icon.database,
+  'wem':        Icon.shield,
+};
+
+// ────────────────────────────────────────────────────────────────────────
+// <WizardTab> — interactive form to generate cluster.yaml
+//
+// Three sections (collapsible visually via grouping):
+//   1. Topology — hosts, coordinator, standby, mirroring, primaries/host
+//   2. SSH + OS — connection user/key + RHEL version + root EBS toggle
+//   3. Extensions — per-extension toggles, WEM stack with conditional URLs
+//
+// User clicks "Preview YAML" to render server-side (no client-side
+// templating duplication) and see the result in the right pane. "Save"
+// writes to disk and shows a success banner with the backup path (if
+// any). Validation errors show as a red banner above the form.
+//
+// Implementation note: we use React.createElement to stay consistent
+// with the rest of the file (no Babel in the page). The 'el' shorthand
+// keeps things readable even when nesting gets deep.
+// ────────────────────────────────────────────────────────────────────────
+const el = React.createElement;
+
+function WizardTab() {
+  // Form state — defaults match the wizard CLI defaults so a typical
+  // user can hit Preview/Save without changing anything.
+  const [hosts, setHosts] = useState('node1,node2,node3');
+  const [coordinator, setCoordinator] = useState('node1');
+  const [standby, setStandby] = useState('node2');
+  const [enableMirroring, setEnableMirroring] = useState(true);
+  const [primariesPerHost, setPrimariesPerHost] = useState(2);
+  const [sshUser, setSshUser] = useState('root');
+  const [sshKeyPath, setSshKeyPath] = useState('/root/.ssh/whpg_bootstrap');
+  const [osMajor, setOsMajor] = useState(9);
+  const [allowRootEbs, setAllowRootEbs] = useState(true);
+  const [includeVector, setIncludeVector] = useState(true);
+  const [includePgaa, setIncludePgaa] = useState(false);
+  const [includePxf, setIncludePxf] = useState(false);
+  const [pxfMinioEndpoint, setPxfMinioEndpoint] = useState('http://localhost:9000');
+  const [pxfMinioAccess, setPxfMinioAccess] = useState('minioadmin');
+  const [includePerftest, setIncludePerftest] = useState(true);
+  const [includeWem, setIncludeWem] = useState(false);
+  const [wemPromUrl, setWemPromUrl] = useState('http://prometheus.example.com:9090');
+  const [wemLokiUrl, setWemLokiUrl] = useState('http://loki.example.com:3100');
+
+  // Addons — bundled defaults are the 3 packages whpg-deploy has always
+  // shipped. The user can untick any of them or add their own custom
+  // RPM names via the "+ add" input below the known list.
+  const KNOWN_ADDONS = [
+    { pkg: 'whpg-backup',       desc: 'gpbackup / gprestore' },
+    { pkg: 'whpg7-flow-server', desc: 'pgfs filesystem-style storage' },
+    { pkg: 'edb-whpg-copy',     desc: 'parallel COPY between clusters' },
+  ];
+  const [addonSelection, setAddonSelection] = useState(
+    Object.fromEntries(KNOWN_ADDONS.map(a => [a.pkg, true]))
+  );
+  const [customAddons, setCustomAddons] = useState([]); // string[]
+  const [newCustomAddon, setNewCustomAddon] = useState('');
+
+  // Custom extensions — separate from the IncludeXxx booleans because
+  // those have wired-up logic (PXF needs MinIO endpoint, pgaa needs
+  // Seafowl, etc.) that we can't generalize. Custom entries are simple
+  // {name, package, db} triples + a few flags.
+  const [customExts, setCustomExts] = useState([]); // [{name, package, ...}]
+
+  // Package source — picks the dnf transport at deploy time.
+  // 'online' uses $EDB_SUBSCRIPTION_TOKEN; the other two consult an
+  // internal mirror (HTTP) or a local on-disk repo (file://).
+  const [source, setSource] = useState('online');
+
+  // airgapped_http params (only relevant when source === 'airgapped_http')
+  const [httpBaseUrl, setHttpBaseUrl]     = useState('https://repo.internal.corp/edb-whpg7-mirror/rhel9');
+  const [httpGpgCheck, setHttpGpgCheck]   = useState(true);
+  const [httpGpgKeyUrl, setHttpGpgKeyUrl] = useState('https://repo.internal.corp/edb-whpg7-mirror/RPM-GPG-KEY-EDB');
+  const [httpUsername, setHttpUsername]   = useState('');
+  const [httpPwEnv, setHttpPwEnv]         = useState('INTERNAL_REPO_PASSWORD');
+  const [httpEpelUrl, setHttpEpelUrl]     = useState('');
+  const [httpEpelGpgUrl, setHttpEpelGpgUrl] = useState('');
+
+  // airgapped_local params
+  const [localRpmDir, setLocalRpmDir]     = useState('/var/local/whpg-rpms');
+  const [localGpgCheck, setLocalGpgCheck] = useState(false);
+
+  const [filename, setFilename] = useState('');  // empty = use server default
+
+  // UI state
+  const [yaml, setYaml] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState(null);  // { path, backup }
+
+  // Build the request body matching the Go wizardRequest struct.
+  function buildRequest() {
+    const hostList = hosts.split(',').map(h => h.trim()).filter(h => h);
+    return {
+      filename,
+      hosts: hostList,
+      coordinator,
+      standby,
+      enable_mirroring: enableMirroring,
+      primaries_per_host: parseInt(primariesPerHost, 10) || 2,
+      ssh_user: sshUser,
+      ssh_key_path: sshKeyPath,
+      os_major: parseInt(osMajor, 10),
+      allow_root_ebs: allowRootEbs,
+      include_vector: includeVector,
+      include_pgaa: includePgaa,
+      include_pxf: includePxf,
+      pxf_minio_endpoint: pxfMinioEndpoint,
+      pxf_minio_access: pxfMinioAccess,
+      include_perftest: includePerftest,
+      include_wem: includeWem,
+      wem_prometheus_url: wemPromUrl,
+      wem_loki_url: wemLokiUrl,
+      // Build the full addon list: every checked known addon + every
+      // user-added custom addon (with empty/whitespace strings filtered
+      // out, those happen if the user hits "+" without typing anything).
+      addons: (() => {
+        const out = [];
+        for (const a of KNOWN_ADDONS) {
+          if (addonSelection[a.pkg]) out.push(a.pkg);
+        }
+        for (const c of customAddons) {
+          const t = c.trim();
+          if (t) out.push(t);
+        }
+        // If the user explicitly unticked everything AND has no
+        // customs, send the special sentinel so the server emits
+        // ZERO addons (empty addon_packages: list). Otherwise the
+        // server's "empty list = use defaults" behaviour would silently
+        // restore the bundled 3.
+        return out.length === 0 ? ['__none__'] : out;
+      })(),
+      // Forward custom extensions verbatim. Half-filled rows
+      // (name without package, or vice versa) are filtered server-side
+      // in toAnswers() — we don't dedupe here so the user sees what
+      // they typed in the YAML preview.
+      custom_extensions: customExts.map(ce => ({
+        name: ce.name || '',
+        package: ce.pkg || '',
+        database: ce.database || '',
+        requires_restart: !!ce.requiresRestart,
+        cascade: !!ce.cascade,
+        library_name: ce.libraryName || '',
+      })),
+
+      // Package source. Always send the chosen mode + both sub-objects
+      // (the server ignores the irrelevant one). We trim the obvious
+      // strings here too so the preview YAML doesn't show stray spaces
+      // even if the user pasted with whitespace.
+      source: source,
+      airgapped_http: {
+        base_url:        (httpBaseUrl || '').trim(),
+        gpg_check:       !!httpGpgCheck,
+        gpg_key_url:     (httpGpgKeyUrl || '').trim(),
+        username:        (httpUsername || '').trim(),
+        password_env:    (httpPwEnv || '').trim(),
+        epel_base_url:   (httpEpelUrl || '').trim(),
+        epel_gpg_key_url:(httpEpelGpgUrl || '').trim(),
+      },
+      airgapped_local: {
+        rpm_dir:   (localRpmDir || '').trim(),
+        gpg_check: !!localGpgCheck,
+      },
+    };
+  }
+
+  function doPreview() {
+    setBusy(true);
+    setError('');
+    setSuccess(null);
+    fetch('/api/wizard/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(buildRequest()),
+    })
+      .then(async r => {
+        const data = await r.json();
+        if (!r.ok || data.error) {
+          setError(data.error || `HTTP ${r.status}`);
+          setYaml('');
+        } else {
+          setYaml(data.yaml || '');
+        }
+      })
+      .catch(e => setError(String(e)))
+      .finally(() => setBusy(false));
+  }
+
+  function doSave() {
+    setBusy(true);
+    setError('');
+    setSuccess(null);
+    fetch('/api/wizard/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(buildRequest()),
+    })
+      .then(async r => {
+        const data = await r.json();
+        if (!r.ok || data.error) {
+          setError(data.error || `HTTP ${r.status}`);
+        } else {
+          setSuccess({ path: data.path, backup: data.backup });
+        }
+      })
+      .catch(e => setError(String(e)))
+      .finally(() => setBusy(false));
+  }
+
+  // Helper for a single-row labeled input.
+  const fieldRow = (label, value, onChange, opts) =>
+    el('div', { className: 'field' },
+      el('label', null, label),
+      el('input', {
+        type: opts && opts.type ? opts.type : 'text',
+        value,
+        onChange: e => onChange(e.target.value),
+        placeholder: opts && opts.placeholder,
+        min: opts && opts.min, max: opts && opts.max,
+      })
+    );
+
+  // Helper for a checkbox row.
+  const checkRow = (label, value, onChange, hint) =>
+    el('label', { className: 'form-check' },
+      el('input', {
+        type: 'checkbox',
+        checked: value,
+        onChange: e => onChange(e.target.checked),
+      }),
+      el('span', null, label),
+      hint && el('span', { className: 'hint' }, hint)
+    );
+
+  const formPane = el('div', { className: 'wizard-form' },
+    el('div', { className: 'header' }, 'CLUSTER CONFIG WIZARD'),
+    el('div', { className: 'body' },
+      // Validation banner
+      error && el('div', { className: 'form-error' }, '⚠ ' + error),
+      success && el('div', { className: 'form-success' },
+        '✓ Saved to ', el('code', null, success.path),
+        success.backup && el('span', null, ' (backup: ', el('code', null, success.backup), ')'),
+        '. Switch to ', el('strong', null, 'Pipeline'),
+        ' tab and run preflight when ready.'
+      ),
+
+      // ─── 1. Package source ───
+      // Picks the dnf transport at deploy time. Affects which fields
+      // are required below: online needs nothing extra, airgapped_http
+      // needs base_url + GPG, airgapped_local needs rpm_dir.
+      el('div', { className: 'form-section' },
+        el('h4', null, '1. Package source'),
+        el('div', { style: { fontSize: 11, color: 'var(--ink-3)', marginBottom: 8 } },
+          'How the deployer fetches WHPG RPMs at install time.'
+        ),
+        el('div', { style: { display: 'flex', gap: 0, border: '1px solid var(--ink-line)',
+                              borderRadius: 4, overflow: 'hidden', marginBottom: 12 } },
+          ...['online', 'airgapped_http', 'airgapped_local'].map(s =>
+            el('div', {
+              key: s,
+              onClick: () => setSource(s),
+              style: {
+                flex: 1, padding: '8px 12px', cursor: 'pointer',
+                textAlign: 'center', fontSize: 13, fontWeight: 500,
+                borderRight: s !== 'airgapped_local' ? '1px solid var(--ink-line)' : 'none',
+                background: source === s ? 'var(--brand)' : 'var(--bg)',
+                color:      source === s ? 'white'        : 'var(--ink-2)',
+                transition: 'background 0.1s',
+                userSelect: 'none',
+              },
+            },
+              s === 'online'          ? 'Online (public EDB)' :
+              s === 'airgapped_http'  ? 'Air-gapped HTTP'     :
+                                        'Air-gapped local'
+            )
+          )
+        ),
+
+        // Online mode hint (no extra fields).
+        source === 'online' && el('div', { style: { fontSize: 11, color: 'var(--ink-3)' } },
+          'The deployer reads ', el('code', { style: { fontSize: 11 } }, '$EDB_SUBSCRIPTION_TOKEN'),
+          ' from the environment at deploy time. Make sure it is set in ',
+          el('code', { style: { fontSize: 11 } }, '.env'),
+          ' or your shell.'
+        ),
+
+        // airgapped_http fields.
+        source === 'airgapped_http' && el('div', null,
+          el('div', { className: 'form-row' },
+            fieldRow('Mirror base URL (where repodata/ lives)', httpBaseUrl, setHttpBaseUrl,
+              { placeholder: 'https://repo.internal.corp/edb-whpg7-mirror/rhel9' })
+          ),
+          checkRow('Verify GPG signatures (recommended)', httpGpgCheck, setHttpGpgCheck),
+          httpGpgCheck && el('div', { className: 'form-row', style: { marginLeft: 24 } },
+            fieldRow('GPG key URL', httpGpgKeyUrl, setHttpGpgKeyUrl,
+              { placeholder: 'https://repo.internal.corp/.../RPM-GPG-KEY-EDB' })
+          ),
+          el('div', { style: { fontSize: 10, color: 'var(--ink-3)', marginTop: 12, marginBottom: 4 } },
+            'OPTIONAL: HTTP basic auth'
+          ),
+          el('div', { className: 'form-row' },
+            fieldRow('Username (empty = no auth)', httpUsername, setHttpUsername,
+              { placeholder: 'deploy' }),
+            fieldRow('Password env var name', httpPwEnv, setHttpPwEnv,
+              { placeholder: 'INTERNAL_REPO_PASSWORD' })
+          ),
+          httpUsername && el('div', { style: { fontSize: 10, color: 'var(--ink-3)', marginTop: -4, marginBottom: 8 } },
+            '⚠ The password itself is read from this env var at deploy time, not the YAML.'
+          ),
+          el('div', { style: { fontSize: 10, color: 'var(--ink-3)', marginTop: 8, marginBottom: 4 } },
+            'OPTIONAL: internal EPEL mirror'
+          ),
+          el('div', { className: 'form-row' },
+            fieldRow('EPEL base URL', httpEpelUrl, setHttpEpelUrl,
+              { placeholder: 'https://repo.internal.corp/epel/9' })
+          ),
+          httpEpelUrl && el('div', { className: 'form-row' },
+            fieldRow('EPEL GPG key URL', httpEpelGpgUrl, setHttpEpelGpgUrl,
+              { placeholder: 'https://repo.internal.corp/epel/RPM-GPG-KEY-EPEL-9' })
+          )
+        ),
+
+        // airgapped_local fields.
+        source === 'airgapped_local' && el('div', null,
+          el('div', { className: 'form-row' },
+            fieldRow('RPM directory (absolute path on every host)', localRpmDir, setLocalRpmDir,
+              { placeholder: '/var/local/whpg-rpms' })
+          ),
+          checkRow('Verify GPG signatures', localGpgCheck, setLocalGpgCheck,
+            'Usually false for true air-gap (no signing infra)'),
+          el('div', { style: { fontSize: 11, color: 'var(--ink-3)', marginTop: 8 } },
+            'Build the bundle with ',
+            el('code', { style: { fontSize: 11 } }, 'scripts/airgapped/download-airgapped-rpms.sh'),
+            ', distribute with ',
+            el('code', { style: { fontSize: 11 } }, 'distribute-rpms.sh'),
+            ', then verify with ',
+            el('code', { style: { fontSize: 11 } }, 'verify-airgapped.sh'),
+            '. The deployer pre-checks ',
+            el('code', { style: { fontSize: 11 } }, '<rpm_dir>/repodata/repomd.xml'),
+            ' before running ', el('code', { style: { fontSize: 11 } }, 'dnf install'), '.'
+          )
+        )
+      ),
+
+      // ─── 2. Topology ───
+      el('div', { className: 'form-section' },
+        el('h4', null, '2. Topology'),
+        el('div', { className: 'form-row' },
+          fieldRow('Hosts (comma-separated)', hosts, setHosts,
+            { placeholder: 'node1,node2,node3' })
+        ),
+        el('div', { className: 'form-row' },
+          fieldRow('Coordinator', coordinator, setCoordinator),
+          fieldRow('Standby (empty = none)', standby, setStandby)
+        ),
+        el('div', { className: 'form-row' },
+          fieldRow('Primaries / host', primariesPerHost, setPrimariesPerHost,
+            { type: 'number', min: 1, max: 8 })
+        ),
+        checkRow('Enable mirroring',  enableMirroring, setEnableMirroring,
+          'Recommended for 2+ hosts')
+      ),
+
+      // ─── 2. SSH + OS ───
+      el('div', { className: 'form-section' },
+        el('h4', null, '3. SSH + OS'),
+        el('div', { className: 'form-row' },
+          fieldRow('SSH user',     sshUser,    setSshUser),
+          fieldRow('SSH key path', sshKeyPath, setSshKeyPath)
+        ),
+        el('div', { className: 'form-row' },
+          el('div', { className: 'field' },
+            el('label', null, 'RHEL/Rocky major'),
+            el('select', {
+              value: osMajor,
+              onChange: e => setOsMajor(parseInt(e.target.value, 10)),
+            },
+              el('option', { value: 9 }, '9'),
+              el('option', { value: 8 }, '8')
+            )
+          )
+        ),
+        checkRow('Allow root EBS', allowRootEbs, setAllowRootEbs,
+          'Test/dev only — production should use dedicated volumes')
+      ),
+
+      // ─── 3. Extensions + WEM ───
+      el('div', { className: 'form-section' },
+        el('h4', null, '4. Extensions & observability'),
+        checkRow('pgvector + vchord (vector search)', includeVector, setIncludeVector),
+        checkRow('pgaa + Seafowl (analytics accelerator)', includePgaa, setIncludePgaa),
+        checkRow('PXF + S3/MinIO (data lake access)', includePxf, setIncludePxf),
+        includePxf && el('div', { style: { marginLeft: 24 } },
+          el('div', { className: 'form-row' },
+            fieldRow('MinIO endpoint', pxfMinioEndpoint, setPxfMinioEndpoint),
+            fieldRow('S3 access key',  pxfMinioAccess,   setPxfMinioAccess)
+          )
+        ),
+        checkRow('gpcheckperf benchmarks', includePerftest, setIncludePerftest),
+        checkRow('WEM (Enterprise Manager + Observability)', includeWem, setIncludeWem),
+        includeWem && el('div', { style: { marginLeft: 24 } },
+          el('div', { className: 'form-row' },
+            fieldRow('Prometheus URL', wemPromUrl, setWemPromUrl)
+          ),
+          el('div', { className: 'form-row' },
+            fieldRow('Loki URL', wemLokiUrl, setWemLokiUrl)
+          )
+        )
+      ),
+
+      // ─── 4. Addon packages ───
+      // Bundled defaults (3 known) shown as checkboxes. User can
+      // untick any of them OR add custom RPM names below. The custom
+      // list shows as removable badges so it's clear what's been
+      // added vs. what's typed-but-not-yet-confirmed.
+      el('div', { className: 'form-section' },
+        el('h4', null, '5. Addon packages (installed on every host)'),
+        el('div', { style: { fontSize: 11, color: 'var(--ink-3)', marginBottom: 8 } },
+          'Each entry runs ', el('code', { style: { fontSize: 11 } }, 'dnf install <pkg>'),
+          ' on every host during the addon_packages step.'
+        ),
+        ...KNOWN_ADDONS.map(a =>
+          checkRow(
+            a.pkg,
+            addonSelection[a.pkg],
+            v => setAddonSelection(prev => ({ ...prev, [a.pkg]: v })),
+            a.desc
+          )
+        ),
+        // Custom addons display (badges with remove buttons)
+        customAddons.length > 0 && el('div', { style: { marginTop: 8, marginBottom: 8 } },
+          el('div', { style: { fontSize: 10, color: 'var(--ink-3)', marginBottom: 4 } },
+            'CUSTOM ADDONS'
+          ),
+          el('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4 } },
+            ...customAddons.map((pkg, i) =>
+              el('span', {
+                key: i,
+                style: {
+                  background: 'var(--bg-soft)',
+                  border: '1px solid var(--ink-line)',
+                  padding: '3px 6px 3px 8px',
+                  borderRadius: 12,
+                  fontSize: 12,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                },
+              },
+                pkg,
+                el('button', {
+                  type: 'button',
+                  onClick: () => setCustomAddons(prev => prev.filter((_, j) => j !== i)),
+                  style: {
+                    border: 'none', background: 'transparent', cursor: 'pointer',
+                    fontSize: 14, lineHeight: 1, padding: 0, color: 'var(--ink-3)',
+                  },
+                  title: 'Remove',
+                }, '×')
+              )
+            )
+          )
+        ),
+        // "+ add custom addon" input row.
+        // Note: the click handler reads from the local newCustomAddon
+        // state via a tiny helper. Earlier I'd inlined the logic in
+        // both onKeyDown and onClick — that worked but duplicated the
+        // trim/dedupe/clear logic, and meant there were two slightly-
+        // different code paths to debug if anything went wrong.
+        // type:'button' is set explicitly because <button> defaults to
+        // type:'submit' if it ever ends up wrapped in a form; harmless
+        // here but cheap insurance against a later refactor.
+        (() => {
+          const addAddon = () => {
+            const v = (newCustomAddon || '').trim();
+            if (v && !customAddons.includes(v)) {
+              setCustomAddons(prev => [...prev, v]);
+            }
+            setNewCustomAddon('');
+          };
+          return el('div', { className: 'form-row', style: { marginTop: 8 } },
+            el('div', { className: 'field' },
+              el('label', null, 'Add custom addon RPM'),
+              el('input', {
+                type: 'text',
+                value: newCustomAddon,
+                placeholder: 'e.g. my-private-pg-tool',
+                onChange: e => setNewCustomAddon(e.target.value),
+                onKeyDown: e => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addAddon();
+                  }
+                },
+              })
+            ),
+            el('button', {
+              type: 'button',
+              className: 'wizard-btn',
+              style: { marginBottom: 0 },
+              onClick: addAddon,
+            }, '+ Add')
+          );
+        })()
+      ),
+
+      // ─── 5. Custom extensions ───
+      // For users with private extension RPMs that follow the same
+      // shape as the bundled ones (extension package + CREATE EXTENSION).
+      // Anything more complex (PXF-style configs) needs to be hand-edited.
+      el('div', { className: 'form-section' },
+        el('h4', null, '6. Custom extensions (advanced)'),
+        el('div', { style: { fontSize: 11, color: 'var(--ink-3)', marginBottom: 8 } },
+          'For private extension RPMs. Each entry runs ',
+          el('code', { style: { fontSize: 11 } }, 'dnf install'),
+          ' then ',
+          el('code', { style: { fontSize: 11 } }, 'CREATE EXTENSION'),
+          ' on the named database.'
+        ),
+        ...customExts.map((ce, i) =>
+          el('div', {
+            key: i,
+            style: {
+              border: '1px solid var(--ink-line)',
+              borderRadius: 4,
+              padding: 10,
+              marginBottom: 8,
+              background: 'var(--bg-soft)',
+            },
+          },
+            el('div', { className: 'form-row' },
+              el('div', { className: 'field' },
+                el('label', null, 'Name (CREATE EXTENSION)'),
+                el('input', {
+                  type: 'text', value: ce.name || '', placeholder: 'postgis',
+                  onChange: e => setCustomExts(prev => prev.map((x, j) =>
+                    j === i ? { ...x, name: e.target.value } : x)),
+                })
+              ),
+              el('div', { className: 'field' },
+                el('label', null, 'RPM package'),
+                el('input', {
+                  type: 'text', value: ce.pkg || '', placeholder: 'edb-whpg7-postgis',
+                  onChange: e => setCustomExts(prev => prev.map((x, j) =>
+                    j === i ? { ...x, pkg: e.target.value } : x)),
+                })
+              ),
+              el('div', { className: 'field' },
+                el('label', null, 'Database'),
+                el('input', {
+                  type: 'text', value: ce.database || '', placeholder: 'gpadmin',
+                  onChange: e => setCustomExts(prev => prev.map((x, j) =>
+                    j === i ? { ...x, database: e.target.value } : x)),
+                })
+              )
+            ),
+            el('div', { style: { display: 'flex', gap: 16, marginTop: 4, alignItems: 'center' } },
+              el('label', { className: 'form-check', style: { padding: 0 } },
+                el('input', {
+                  type: 'checkbox',
+                  checked: !!ce.requiresRestart,
+                  onChange: e => setCustomExts(prev => prev.map((x, j) =>
+                    j === i ? { ...x, requiresRestart: e.target.checked } : x)),
+                }),
+                el('span', null, 'requires_restart')
+              ),
+              el('label', { className: 'form-check', style: { padding: 0 } },
+                el('input', {
+                  type: 'checkbox',
+                  checked: !!ce.cascade,
+                  onChange: e => setCustomExts(prev => prev.map((x, j) =>
+                    j === i ? { ...x, cascade: e.target.checked } : x)),
+                }),
+                el('span', null, 'cascade')
+              ),
+              el('button', {
+                type: 'button',
+                onClick: () => setCustomExts(prev => prev.filter((_, j) => j !== i)),
+                className: 'wizard-btn',
+                style: { marginLeft: 'auto', fontSize: 11, padding: '3px 8px' },
+              }, '× Remove')
+            )
+          )
+        ),
+        el('button', {
+          type: 'button',
+          className: 'wizard-btn',
+          onClick: () => setCustomExts(prev => [...prev,
+            { name: '', pkg: '', database: 'gpadmin', requiresRestart: false, cascade: false }]),
+        }, '+ Add custom extension')
+      ),
+
+      // ─── 6. Output ───
+      el('div', { className: 'form-section' },
+        el('h4', null, '7. Output'),
+        el('div', { className: 'form-row' },
+          fieldRow('File path (empty = server default)', filename, setFilename,
+            { placeholder: 'cluster.yaml' })
+        )
+      )
+    ),
+    el('div', { className: 'footer' },
+      el('button', {
+        type: 'button',
+        className: 'wizard-btn',
+        onClick: doPreview, disabled: busy,
+      }, busy ? '⏳' : '👁  Preview YAML'),
+      el('button', {
+        type: 'button',
+        className: 'wizard-btn primary',
+        onClick: doSave, disabled: busy,
+      }, busy ? '⏳' : '💾  Save')
+    )
+  );
+
+  const previewPane = el('div', { className: 'wizard-preview' },
+    el('div', { className: 'header' }, 'GENERATED YAML PREVIEW'),
+    el('div', { className: 'body' },
+      yaml
+        ? el('pre', { className: 'yaml-preview' }, yaml)
+        : el('div', { className: 'yaml-preview-empty' },
+            'Click "Preview YAML" to render the cluster.yaml from the form.')
+    )
+  );
+
+  return el('div', { className: 'wizard-layout' }, formPane, previewPane);
+}
+
+function App() {
+  const [steps, setSteps] = useState(STEP_ORDER.map(id => ({ id, status: 'pending' })));
+  const [logs, setLogs] = useState({});
+  const [selected, setSelected] = useState('preflight');
+  const [cluster, setCluster] = useState(null);
+  const [conn, setConn] = useState('connecting');
+  const [autoscroll, setAutoscroll] = useState(true);
+  // 'pipeline' = the deploy steps view (default).
+  // 'wizard'   = the cluster.yaml generator view.
+  // wizardEnabled comes from /api/state — currently always true, but
+  // kept as a flag so the tab can be hidden in future when needed.
+  const [view, setView] = useState('pipeline');
+  const [wizardEnabled, setWizardEnabled] = useState(true);
+  const consoleRef = useRef(null);
+
+  useEffect(() => {
+    fetch('/api/state').then(r => r.json()).then(d => {
+      if (d.steps) setSteps(d.steps);
+      if (d.recent) setLogs(d.recent);
+      if (typeof d.wizard_enabled === 'boolean') setWizardEnabled(d.wizard_enabled);
+    }).catch(() => {});
+    fetch('/api/cluster').then(r => r.ok ? r.json() : null).then(c => {
+      if (c) setCluster(c);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const es = new EventSource('/api/stream');
+    es.onopen = () => setConn('ok');
+    es.onerror = () => setConn('err');
+    es.addEventListener('log', e => {
+      const line = JSON.parse(e.data);
+      setLogs(prev => {
+        const next = { ...prev };
+        const arr = next[line.step] ? [...next[line.step]] : [];
+        arr.push(line);
+        if (arr.length > 2000) arr.splice(0, arr.length - 2000);
+        next[line.step] = arr;
+        return next;
+      });
+    });
+    es.addEventListener('state', e => setSteps(JSON.parse(e.data)));
+    return () => es.close();
+  }, []);
+
+  useEffect(() => {
+    if (!autoscroll || !consoleRef.current) return;
+    consoleRef.current.scrollTop = consoleRef.current.scrollHeight;
+  }, [logs, selected, autoscroll]);
+
+  const runStep = useCallback((step) => {
+    fetch('/api/run/' + step, { method: 'POST' })
+      .then(r => { if (!r.ok) return r.text().then(t => Promise.reject(t)); })
+      .catch(err => alert('Cannot start: ' + err));
+  }, []);
+  const runFrom = useCallback((step) => {
+    fetch('/api/run-from/' + step, { method: 'POST' })
+      .then(r => { if (!r.ok) return r.text().then(t => Promise.reject(t)); })
+      .catch(err => alert('Cannot start: ' + err));
+  }, []);
+  const cancel = () => fetch('/api/cancel', { method: 'POST' });
+  const reset  = () => fetch('/api/reset', { method: 'POST' }).then(() => {
+    setLogs({});
+    setSteps(STEP_ORDER.map(id => ({ id, status: 'pending' })));
+  });
+
+  const anyRunning = steps.some(s => s.status === 'running');
+  const currentLogs = logs[selected] || [];
+  const totalLogs = Object.values(logs).reduce((a,b) => a + b.length, 0);
+  const okCount = steps.filter(s => s.status === 'ok').length;
+  const failCount = steps.filter(s => s.status === 'failed').length;
+  const selectedStep = steps.find(s => s.id === selected) || { status: 'pending' };
+  const selectedIdx = STEP_ORDER.indexOf(selected);
+
+  // Sidebar item
+  const SidebarItem = (s, i) => {
+    const meta = STEP_META[s.id] || { label: s.id, desc: '' };
+    const IconComp = STEP_ICONS[s.id] || Icon.cog;
+    return React.createElement('div', {
+      key: s.id,
+      className: 'nav-item' + (selected === s.id ? ' active' : ''),
+      'data-status': s.status,
+      onClick: () => setSelected(s.id),
+    },
+      React.createElement(IconComp),
+      React.createElement('span', null, meta.label),
+      React.createElement('span', { className: 'status-dot' })
+    );
+  };
+
+  return React.createElement('div', { className: 'app' },
+    // ----- Sidebar -----
+    React.createElement('aside', { className: 'sidebar' },
+      React.createElement('div', { className: 'brand-bar' },
+        React.createElement('div', { className: 'badge' },
+          React.createElement('svg', { viewBox: '0 0 256 256' },
+            // whpg "h" mark — stylized lowercase h with embedded circle.
+            // The path uses big coordinates (1000+); the group transform
+            // brings them into the 0-256 viewBox.
+            React.createElement('g', { transform: 'translate(-862, 18)' },
+              React.createElement('path', {
+                d: 'M1060.7,2.12c-30.98,2.37-56.03,27.09-58.74,58.06-2.88,33.35,19.98,61.96,50.96,68.22v61.62c0,2.54-2.03,4.4-4.4,4.4h-16.76c-2.54,0-4.4-2.03-4.4-4.4v-44.35c0-7.28-5.92-13.37-13.37-13.37h-49.94c-7.28,0-13.37,5.92-13.37,13.37v44.35c0,2.54-2.03,4.4-4.4,4.4h-16.76c-2.37,0-4.4-2.03-4.4-4.4v-97.17l73.47-73.47c1.69-1.69,1.69-4.57,0-6.26l-11.85-11.85c-1.69-1.69-4.57-1.69-6.26,0l-125.27,125.27c-1.69,1.69-1.69,4.57,0,6.26l11.85,11.85c1.69,1.69,4.57,1.69,6.26,0l26.07-26.24v88.37c0,7.28,5.92,13.37,13.37,13.37h50.11c7.28,0,13.37-5.92,13.37-13.37v-44.35c0-2.54,2.03-4.4,4.4-4.4h16.76c2.37,0,4.4,2.03,4.4,4.4v44.35c0,7.28,5.92,13.37,13.37,13.37h50.11c7.28,0,13.37-5.92,13.37-13.37v-98.19c0-2.54-2.03-4.4-4.4-4.4h-7.45c-20.99,0-38.77-16.59-39.27-37.58-.51-21.67,17.44-39.61,39.11-39.1,20.99.34,37.58,18.28,37.58,39.27v123.41c0,2.54,2.03,4.4,4.4,4.4h16.76c2.54,0,4.4-2.03,4.4-4.4v-124.26c-.17-36.9-31.49-66.53-69.07-63.82Z',
+              }),
+              React.createElement('circle', { cx: '1065.61', cy: '65.94', r: '12.7' })
+            )
+          )
+        ),
+        React.createElement('div', { className: 'name' },
+          'whpg-deploy',
+          React.createElement('small', null, 'WarehousePG 7.4 cluster')
+        )
+      ),
+      React.createElement('nav', { className: 'nav' },
+        React.createElement('div', { className: 'nav-section' }, 'Pipeline'),
+        steps.map(SidebarItem),
+        React.createElement('div', { className: 'nav-section', style: { marginTop: 16 } }, 'Status'),
+        React.createElement('div', { style: { padding: '0 14px', fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.7 } },
+          React.createElement('div', null, 'Completed: ', React.createElement('b', { style: { color: 'var(--ok)' } }, okCount), ' / ', steps.length),
+          failCount > 0 && React.createElement('div', null, 'Failed: ', React.createElement('b', { style: { color: 'var(--err)' } }, failCount)),
+          React.createElement('div', null, 'Total log lines: ', React.createElement('b', { style: { color: 'var(--ink-2)' } }, totalLogs))
+        )
+      )
+    ),
+    // ----- Main -----
+    React.createElement('main', { className: 'content' },
+      React.createElement('div', { className: 'topbar' },
+        React.createElement('h1', null,
+          view === 'wizard' ? 'cluster.yaml Wizard' : 'Cluster Deployment'
+        ),
+        // Tab switcher between pipeline and wizard. Hidden if wizardEnabled
+        // is false (server hint, currently always on but reserved).
+        wizardEnabled && React.createElement('div', { className: 'view-tabs', style: { marginLeft: 24 } },
+          React.createElement('div', {
+            className: 'view-tab' + (view === 'pipeline' ? ' active' : ''),
+            onClick: () => setView('pipeline'),
+          }, 'Pipeline'),
+          React.createElement('div', {
+            className: 'view-tab' + (view === 'wizard' ? ' active' : ''),
+            onClick: () => setView('wizard'),
+          }, 'Wizard')
+        ),
+        React.createElement('div', { className: 'stream-status', 'data-state': conn, style: { marginLeft: 'auto' } },
+          React.createElement('span', { className: 'dot' }),
+          conn === 'ok' ? 'Stream connected' : conn === 'err' ? 'Stream lost — refresh' : 'Connecting…'
+        )
+      ),
+      // The wizard view replaces the entire pipeline body when active.
+      // We DON'T conditionally hide the pipeline body via display:none
+      // because the EventSource listeners + state inside this component
+      // continue running regardless of view — switching tabs is just a
+      // render-tree swap.
+      view === 'wizard'
+        ? React.createElement('div', { className: 'body', style: { padding: 16 } },
+            React.createElement(WizardTab)
+          )
+        : React.createElement('div', { className: 'body' },
+        // Cluster summary cards
+        cluster && React.createElement('div', { className: 'stat-grid' },
+          React.createElement('div', { className: 'stat-card' },
+            React.createElement('div', { className: 'label' }, 'Version'),
+            React.createElement('div', { className: 'value' }, cluster.version)
+          ),
+          React.createElement('div', { className: 'stat-card' },
+            React.createElement('div', { className: 'label' }, 'Coordinator'),
+            React.createElement('div', { className: 'value' }, cluster.coordinator?.hostname || '—')
+          ),
+          cluster.standby && React.createElement('div', { className: 'stat-card' },
+            React.createElement('div', { className: 'label' }, 'Standby'),
+            React.createElement('div', { className: 'value' }, cluster.standby.hostname)
+          ),
+          React.createElement('div', { className: 'stat-card' },
+            React.createElement('div', { className: 'label' }, 'Segment hosts'),
+            React.createElement('div', { className: 'value' }, (cluster.segments || []).length)
+          ),
+          React.createElement('div', { className: 'stat-card' },
+            React.createElement('div', { className: 'label' }, 'OS major'),
+            React.createElement('div', { className: 'value' }, 'RHEL ' + cluster.edb_os_major)
+          ),
+          React.createElement('div', { className: 'stat-card' },
+            React.createElement('div', { className: 'label' }, 'Admin user'),
+            React.createElement('div', { className: 'value muted' }, cluster.admin_user)
+          )
+        ),
+        // Action bar
+        React.createElement('div', { className: 'actions' },
+          React.createElement('button', {
+            className: 'btn primary',
+            disabled: anyRunning,
+            onClick: () => runStep('all')
+          }, React.createElement(Icon.play), 'Run All'),
+          React.createElement('button', {
+            className: 'btn',
+            disabled: anyRunning || selectedStep.status === 'running',
+            onClick: () => runStep(selected)
+          }, React.createElement(Icon.play), 'Run This Step'),
+          React.createElement('button', {
+            className: 'btn',
+            disabled: anyRunning,
+            onClick: () => runFrom(selected),
+            title: 'Run ' + (STEP_META[selected]?.label || selected) + ' and every step after it'
+          }, React.createElement(Icon.play), 'Run From Here'),
+          React.createElement('button', {
+            className: 'btn danger',
+            disabled: !anyRunning,
+            onClick: cancel
+          }, React.createElement(Icon.square), 'Cancel'),
+          React.createElement('button', {
+            className: 'btn',
+            disabled: anyRunning,
+            onClick: reset
+          }, React.createElement(Icon.refresh), 'Reset')
+        ),
+        // Step detail card with embedded console
+        React.createElement('div', { className: 'step-card' },
+          React.createElement('div', { className: 'step-card-header' },
+            React.createElement('div', { className: 'title' },
+              React.createElement('div', { className: 'step-index' }, String(selectedIdx + 1).padStart(2, '0')),
+              React.createElement('div', null,
+                React.createElement('h2', null, STEP_META[selected]?.label || selected),
+                React.createElement('div', { className: 'desc' }, STEP_META[selected]?.desc || '')
+              )
+            ),
+            React.createElement('div', { className: 'badge-status', 'data-status': selectedStep.status },
+              React.createElement('span', { className: 'dot' }),
+              selectedStep.status === 'pending' ? 'pending' :
+              selectedStep.status === 'running' ? 'running' :
+              selectedStep.status === 'ok'      ? 'completed' : 'failed'
+            )
+          ),
+          React.createElement('div', { className: 'console', ref: consoleRef },
+            currentLogs.length === 0
+              ? React.createElement('div', { className: 'empty' }, '— no output yet —')
+              : currentLogs.map((line, i) => React.createElement('div', {
+                  key: i, className: 'log-line ' + line.level
+                },
+                React.createElement('span', { className: 'ts' }, fmtTime(line.ts)),
+                React.createElement('span', { className: 'lvl' }, line.level),
+                React.createElement('span', { className: 'msg' }, renderMessage(line.msg))
+              ))
+          ),
+          React.createElement('div', { className: 'console-footer' },
+            React.createElement('span', null, anyRunning ? '● running' : '○ idle'),
+            React.createElement('div', { className: 'right' },
+              React.createElement('span', null, currentLogs.length + ' lines'),
+              React.createElement('button', {
+                className: 'link' + (autoscroll ? ' on' : ''),
+                onClick: () => setAutoscroll(a => !a)
+              }, autoscroll ? '◉ Follow' : '○ Follow'),
+              React.createElement('button', {
+                className: 'link',
+                onClick: () => setLogs(prev => ({ ...prev, [selected]: [] }))
+              }, 'Clear')
+            )
+          )
+        )
+      )
+    )
+  );
+}
+
+createRoot(document.getElementById('root')).render(React.createElement(App));
+</script>
+</body>
+</html>
+
+

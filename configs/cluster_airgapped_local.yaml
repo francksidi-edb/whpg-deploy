@@ -1,0 +1,198 @@
+# ============================================================================
+# whpg-deploy — Sample 3: AIRGAPPED LOCAL FILE-SYSTEM REPO
+# ============================================================================
+#
+# Use case: Truly air-gapped deployment with no networking between cluster
+# hosts and any package mirror. RPMs are pre-staged on the local filesystem
+# of EACH cluster host (typically deployed via USB stick, Ansible, NFS
+# mount, or your secure file transfer pipeline).
+#
+# Prerequisites:
+#   1. Mirror tree built on an internet-connected host:
+#        EDB_SUBSCRIPTION_TOKEN=<token> ./scripts/airgapped/build-mirror.sh
+#   2. The edb-whpg7-mirror/rhel9/ subtree (containing repodata/) copied
+#      to /var/local/whpg-rpms on EACH of node1, node2, node3.
+#      Typical methods:
+#         - rsync over SSH from a jump host
+#         - tar.gz on USB stick -> scp -> tar -xzvf
+#         - Ansible synchronize module to all hosts
+#         - NFS mount of a shared share
+#   3. Verify on every host:
+#        ls /var/local/whpg-rpms/repodata/repomd.xml
+#      (the deployer also pre-checks this and fails fast if missing)
+#
+# Required environment variables:
+#   PXF_S3_SECRET_KEY    only if PXF + S3 is enabled
+#
+# This mode does NOT need any tokens — true airgap, zero outbound traffic.
+#
+# Run:
+#   ./whpg-deploy --config configs/cluster_airgapped_local.yaml validate
+#   ./whpg-deploy --config configs/cluster_airgapped_local.yaml all
+# ============================================================================
+
+version: "7.4.0"
+admin_user: gpadmin
+admin_password: "admin"
+
+coordinator:
+  hostname: node1
+  address: node1
+standby:
+  hostname: node2
+  address: node2
+segments:
+  - { hostname: node1, address: node1 }
+  - { hostname: node2, address: node2 }
+  - { hostname: node3, address: node3 }
+
+ssh:
+  user: root
+  private_key_path: /root/.ssh/whpg_bootstrap
+  port: 22
+
+# ----- Package source: AIRGAPPED LOCAL FILE-SYSTEM -----
+# Each cluster host has a copy of the RPMs at /var/local/whpg-rpms.
+# The deployer renders /etc/yum.repos.d/whpg-airgapped-local.repo
+# pointing at file:///var/local/whpg-rpms.
+#
+# Pre-deploy step (on a host WITH internet, e.g. operator's laptop):
+#   EDB_SUBSCRIPTION_TOKEN=<token> OS_MAJOR=9 \
+#     ./scripts/airgapped/build-mirror.sh
+#
+# Then transfer the RPMs to each cluster host. Example via rsync:
+#   for h in node1 node2 node3; do
+#     rsync -av whpg-mirror/edb-whpg7-mirror/rhel9/ \
+#       root@$h:/var/local/whpg-rpms/
+#   done
+#
+# Or via tarball + USB stick:
+#   tar -czf whpg-rpms.tar.gz -C whpg-mirror/edb-whpg7-mirror/rhel9 .
+#   <copy whpg-rpms.tar.gz via your secure transfer pipeline>
+#   <on each host>
+#     mkdir -p /var/local/whpg-rpms
+#     tar -xzvf whpg-rpms.tar.gz -C /var/local/whpg-rpms
+edb:
+  source: airgapped_local
+  os_major: 9
+  airgapped_local:
+    # Absolute path on EACH cluster host where RPMs + repodata/ live.
+    # The deployer pre-checks <rpm_dir>/repodata/repomd.xml and aborts
+    # with a clear error if missing.
+    rpm_dir: /var/local/whpg-rpms
+
+    # GPG signature checking. Often disabled in true air-gapped sites
+    # because the RPMs already passed through your internal compliance
+    # signing chain (and are trusted as a static immutable artifact).
+    # Set true if your security team wants double verification.
+    gpg_check: false
+
+    # Required only when gpg_check: true. Absolute path to the GPG
+    # public key file on each host (typically copied alongside the RPMs).
+    # gpg_key_path: /var/local/whpg-rpms/RPM-GPG-KEY-EDB
+
+os:
+  disable_selinux: true
+  disable_firewalld: true
+  apply_sysctl: true
+  apply_limits: true
+  configure_etc_hosts: true
+  enable_cgroup_v2: true
+  reboot_after_osprep: false
+
+data_dirs:
+  coordinator_dir: /data/coordinator
+  segment_dirs:
+    - /data/primary
+    - /data/primary1
+  mirror_dirs:
+    - /data/primary_mirror
+    - /data/primary_mirror1
+
+initdb:
+  db_name: gpadmin
+  primaries_per_host: 2
+  enable_mirroring: true
+  primary_port_base: 6000
+  mirror_port_base: 7000
+  coordinator_port: 5432
+  encoding: UNICODE
+  allow_root_ebs_test: false
+  force_reinit: false
+
+# Addon packages: must be present in /var/local/whpg-rpms on every host.
+# build-mirror.sh pulls these by default — verify with:
+#   ls /var/local/whpg-rpms/whpg-backup-*.rpm
+addon_packages:
+  - whpg-backup
+  - whpg7-flow-server
+  - edb-whpg-copy
+
+# Extensions: same constraint — every package referenced here must be
+# present in the local RPM directory. Use build-mirror.sh's EXTENSIONS
+# env var to control which extensions are included in the mirror.
+extensions:
+  - name: vector
+    package: edb-whpg7-pgvector
+    databases: [gpadmin]
+
+  - name: vchord
+    package: edb-whpg7-vectorchord
+    databases: [gpadmin]
+    requires_restart: true
+
+  - name: pgaudit
+    package: edb-whpg7-pgaudit
+    databases: [gpadmin]
+    requires_restart: true
+
+  - name: pgaa
+    package: edb-whpg7-pgaa
+    databases: [gpadmin]
+    requires_restart: true
+    library_name: pgaa,pgfs
+    cascade: true
+    systemd_service: seafowl
+
+  # PXF in airgap typically points at internal MinIO. The minio service
+  # itself is also unreachable from the public internet — that's normal.
+  - name: pxf
+    package: edb-whpg7-pxf
+    databases: [gpadmin]
+    java_package: java-17-openjdk-headless
+    pxf_init: true
+    pxf_base: /usr/local/pxf-base
+    pxf_servers:
+      - name: minio
+        endpoint: "http://minio.airgap.local:9000"
+        access_key: "minioadmin"
+        secret_key_env: PXF_S3_SECRET_KEY
+        path_style_access: true
+
+  - name: diskquota
+    package: edb-whpg7-diskquota
+    library_name: diskquota-2.3
+    requires_restart: true
+    create_database: true
+    databases: [gpadmin]
+    init_function: diskquota.init_table_size_table
+
+perftest:
+  enabled: true
+  disk_test: true
+  network_test: true
+  test_size_mb: 1024
+  net_rounds: 1
+
+# Observability requires a target Prometheus + Loki — typically you have
+# an in-airgap observability stack at known internal addresses.
+# If you don't, set observability.enabled: false to skip the collector
+# step entirely (the WEM portal still works without it).
+wem:
+  enabled: true
+  port: 8080
+  observability:
+    enabled: true
+    prometheus_endpoint: "http://prometheus.airgap.local:9090/api/v1/write"
+    loki_endpoint:       "http://loki.airgap.local:3100/loki/api/v1/push"
+

@@ -1,0 +1,31 @@
+
+# Local helper scripts (operator-specific, not part of the project)
+/build.sh
+/check.sh
+/compile.sh
+/deploy.sh
+/start.sh
+/stop.sh
+/test.sh
+/validate.sh
+/token.sh
+/start.out
+/start.log
+/testyaml.sh
+/whpg-deploy
+/whpg-deploy-ui
+/deploy-cli.sh
+/.env
+/*.out
+/logs/*.log
+
+# Per-deploy local config (the example/test configs in configs/ are committed)
+/cluster.yaml
+
+# Runtime artifacts (never commit)
+audit.log
+cluster.sav
+cluster.yaml.res
+cluster.yaml.airgapped
+logs/*.log
+.env
