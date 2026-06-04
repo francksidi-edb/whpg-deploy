@@ -44,6 +44,7 @@ import (
 
 	"github.com/EnterpriseDB/whpg-deploy/internal/config"
 	"github.com/EnterpriseDB/whpg-deploy/internal/logx"
+	"github.com/EnterpriseDB/whpg-deploy/internal/product"
 	"github.com/EnterpriseDB/whpg-deploy/internal/ssh"
 )
 
@@ -135,7 +136,7 @@ curl -1sSLf %q | bash`,
 	// resolution can't reach public repos. The bundle must include
 	// whpg-enterprise-manager (download-airgapped-rpms.sh adds it by
 	// default).
-	log.Info("─── 2/9 dnf install whpg-enterprise-manager ─")
+	log.Info(fmt.Sprintf("─── 2/9 %s install whpg-enterprise-manager ─", product.PkgMgr(c)))
 	dnfScope := ""
 	switch c.EDB.Source {
 	case "airgapped_local":
@@ -144,7 +145,7 @@ curl -1sSLf %q | bash`,
 		dnfScope = `--disablerepo='*' --enablerepo='whpg-airgapped*'`
 	}
 	if out, err := coord.MustRun(ctx,
-		fmt.Sprintf(`dnf install -y %s whpg-enterprise-manager 2>&1 | tail -10`, dnfScope)); err != nil {
+		fmt.Sprintf(`%s install -y %s whpg-enterprise-manager 2>&1 | tail -10`, product.PkgMgr(c), dnfScope)); err != nil {
 		return fmt.Errorf("install whpg-enterprise-manager: %w", err)
 	} else {
 		for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
@@ -258,7 +259,23 @@ echo "WEM_COOKIE_SECRET=${COOKIE_SECRET}" >> /etc/wem/wem.conf
 
 chown root:root /etc/wem/wem.conf
 chmod 600 /etc/wem/wem.conf
-echo "wem.conf written ($(wc -l < /etc/wem/wem.conf) lines)"`,
+
+# The wem.service ExecStartPre runs 'wem setup' as the unit's User= — a non-root
+# service account created by the RPM. systemd reads wem.conf as root and injects
+# it as environment, but the wem binary opens admin.pw (WEM_ADMIN_PASSWORD_FILE)
+# directly as that user. If it's left root:root 0600 the service user can't read
+# it (sees it as "missing"), tries to generate a password, and can't write either
+# — so setup fails. Chown the credential files to the service user. Fall back to
+# root when User= is unset (the unit then runs as root and ownership is moot).
+WEM_SVC_USER=$(systemctl show wem -p User 2>/dev/null | cut -d= -f2 || true)
+[ -z "$WEM_SVC_USER" ] && WEM_SVC_USER=root
+WEM_SVC_GROUP=$(systemctl show wem -p Group 2>/dev/null | cut -d= -f2 || true)
+[ -z "$WEM_SVC_GROUP" ] && WEM_SVC_GROUP="$WEM_SVC_USER"
+chmod 755 /etc/wem
+for f in /etc/wem/admin.pw /etc/wem/.cookie_secret; do
+  if [ -f "$f" ]; then chown "$WEM_SVC_USER":"$WEM_SVC_GROUP" "$f" && chmod 600 "$f"; fi
+done
+echo "wem.conf written ($(wc -l < /etc/wem/wem.conf) lines); credentials owned by ${WEM_SVC_USER}"`,
 		adminPassword, wemConfBody)
 
 	if out, err := coord.MustRun(ctx, confCmd); err != nil {
@@ -282,14 +299,14 @@ echo "wem.conf written ($(wc -l < /etc/wem/wem.conf) lines)"`,
 	// Idempotent: psql exits 0 with a NOTICE if the DB already exists.
 	log.Info("─── 5/9 ensure WEM state database exists ─")
 	createDBCmd := fmt.Sprintf(
-		`su - %s -c '
-source /usr/edb/whpg7/greenplum_path.sh
-export PGPORT=%d
+		`su - %[1]s -c '
+source %[2]s
+export PGPORT=%[3]d
 psql -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '"'"'wem'"'"'" | grep -q 1 || \
   psql -d postgres -c "CREATE DATABASE wem;"
 psql -d postgres -tAc "SELECT datname FROM pg_database WHERE datname = '"'"'wem'"'"'"
 '`,
-		c.AdminUser, c.InitDB.CoordinatorPort)
+		c.AdminUser, product.PathSh(c), c.InitDB.CoordinatorPort)
 	if out, err := coord.MustRun(ctx, createDBCmd); err != nil {
 		return fmt.Errorf("create WEM state database: %w", err)
 	} else {

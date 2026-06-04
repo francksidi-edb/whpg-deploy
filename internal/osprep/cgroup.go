@@ -19,9 +19,9 @@
 //      by writing to cgroup.subtree_control.
 //
 // What this step does NOT do:
-//   - Run `gpconfig -c gp_resource_manager -v group-v2`. That's a
-//     post-gpinitsystem step and lives elsewhere (initdb step or a
-//     dedicated resgroup step).
+//   - Run `gpconfig -c gp_resource_manager -v group-v2`. There is no
+//     dedicated pipeline step for that; if you want the group-v2 resource
+//     manager, run gpconfig + `gpstop -far` manually after initdb.
 //   - Reboot the host. If cgroup v2 wasn't enabled in the kernel and
 //     we flipped it via grubby, we LOG the requirement and continue —
 //     the operator either chains os.reboot_after_osprep: true, or

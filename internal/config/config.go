@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -25,9 +27,9 @@ type Cluster struct {
 	AddonPackages []string    `yaml:"addon_packages,omitempty"` // dnf packages to install on every host (gpbackup, gprestore, gpcopy, etc.)
 	Extensions    []Extension `yaml:"extensions,omitempty"`
 	PerfTest      *PerfTest   `yaml:"perftest,omitempty"`   // optional gpcheckperf-based disk + network perf test
-	WEM           *WEM        `yaml:"wem,omitempty"`        // optional WarehousePG Enterprise Manager + Collector
 	Prometheus    *Prometheus `yaml:"prometheus,omitempty"` // optional: install + run a Prometheus server before the collector/wem steps
 	Loki          *Loki       `yaml:"loki,omitempty"`       // optional: install + run a Loki server before the collector/wem steps
+	WEM           *WEM        `yaml:"wem,omitempty"`        // optional WarehousePG Enterprise Manager + Collector
 }
 
 // WEM configures the WarehousePG Enterprise Manager (whpg-enterprise-manager
@@ -92,6 +94,118 @@ type WEM struct {
 	// Optional exporter tuning (passed through to the Collector).
 	ExporterLogLevel        string `yaml:"exporter_log_level,omitempty"`             // debug|info|warn|error; default info
 	ExporterRemoteWriteFreq string `yaml:"exporter_remote_write_interval,omitempty"` // default 15s
+}
+
+// Prometheus configures the optional `prometheus` pipeline step, which
+// installs and runs a Prometheus server on one cluster host BEFORE the
+// observability collector and Enterprise Manager steps.
+//
+// Why this step exists: the collector pushes metrics via Prometheus
+// remote-write and WEM queries Prometheus over HTTP, but neither deploys
+// Prometheus — the original tool assumed it already existed somewhere.
+// This step stands up a Prometheus instance so a from-scratch deploy has a
+// metrics backend without a separate manual install.
+//
+// Auto-wiring: when Enabled and the corresponding WEM URLs are left empty,
+// the deployer fills them in to point at this instance:
+//
+//   - wem.prometheus_url               -> http://<install_host>:<port>
+//   - wem.prometheus_remote_write_url  -> http://<install_host>:<port>/api/v1/write
+//
+// (Remote-write requires Prometheus 2.54+ with the remote-write receiver
+// enabled, which this step turns on via --web.enable-remote-write-receiver.)
+//
+// Loki is NOT provided by this step — the collector still needs
+// wem.loki_endpoint set to a reachable Loki if you want logs shipped.
+type Prometheus struct {
+	Enabled bool `yaml:"enabled"` // master switch — false (or block omitted) skips the step
+
+	// Version of Prometheus to install, e.g. "2.55.1". Used to build the
+	// download URL and the install directory. Default "2.55.1".
+	Version string `yaml:"version,omitempty"`
+
+	// InstallHost is the cluster host (address, as in coordinator/segments)
+	// to install Prometheus on. Default: the coordinator address.
+	InstallHost string `yaml:"install_host,omitempty"`
+
+	// ListenPort is the TCP port Prometheus binds. Default 9090.
+	ListenPort int `yaml:"listen_port,omitempty"`
+
+	// ScrapeInterval / RetentionTime are passed to prometheus.yml and the
+	// systemd unit. Defaults "15s" and "15d".
+	ScrapeInterval string `yaml:"scrape_interval,omitempty"`
+	RetentionTime  string `yaml:"retention_time,omitempty"`
+
+	// DataDir is the TSDB storage path. Default /var/lib/prometheus.
+	DataDir string `yaml:"data_dir,omitempty"`
+
+	// EnableRemoteWriteReceiver toggles --web.enable-remote-write-receiver
+	// so the WHPG collector can remote_write into this instance. Default
+	// true (that's the whole point of installing it here).
+	EnableRemoteWriteReceiver *bool `yaml:"enable_remote_write_receiver,omitempty"`
+
+	// OpenFirewallPort, when true, opens ListenPort in firewalld on the
+	// install host (if firewalld is running). Default false — most
+	// deployments disable firewalld in osprep anyway.
+	OpenFirewallPort bool `yaml:"open_firewall_port,omitempty"`
+
+	// TarballPath, when set, is an absolute path to a pre-staged
+	// prometheus-<ver>.linux-<arch>.tar.gz ON THE INSTALL HOST. Use this
+	// for air-gapped sites with no outbound internet — the step copies/
+	// extracts from here instead of downloading from GitHub.
+	TarballPath string `yaml:"tarball_path,omitempty"`
+
+	// DownloadBaseURL overrides where the tarball is fetched from when
+	// TarballPath is empty. Default:
+	//   https://github.com/prometheus/prometheus/releases/download
+	// The step appends /v<ver>/prometheus-<ver>.linux-<arch>.tar.gz.
+	DownloadBaseURL string `yaml:"download_base_url,omitempty"`
+}
+
+// Loki configures the optional `loki` pipeline step, which installs and runs
+// a Grafana Loki server (monolithic mode) on one cluster host BEFORE the
+// collector/wem steps.
+//
+// Why this step exists: the WHPG observability collector ships logs to Loki,
+// and — critically — the EDB `deploy-observability` tool refuses to generate
+// the alloy config at all unless its Loki endpoint answers a readiness check
+// first. So without a reachable Loki the collector produces NO config and
+// alloy crash-loops, taking metrics down with it. This step stands up a Loki
+// so a from-scratch deploy has a log backend and the collector can start.
+//
+// Loki is a single Go binary (runs fine on EL7's glibc) distributed as a
+// .zip. Online installs use GitHub's /releases/latest/download redirect by
+// default (or a pinned version); air-gapped sites set zip_path.
+type Loki struct {
+	Enabled bool `yaml:"enabled"` // master switch — false (or block omitted) skips the step
+
+	// Version of Loki to install, e.g. "3.7.0". Default "latest", which uses
+	// GitHub's releases/latest/download redirect (no version pinning needed).
+	Version string `yaml:"version,omitempty"`
+
+	// InstallHost is the cluster host (address) to install Loki on.
+	// Default: the coordinator address.
+	InstallHost string `yaml:"install_host,omitempty"`
+
+	// ListenPort is the HTTP port Loki binds. Default 3100.
+	ListenPort int `yaml:"listen_port,omitempty"`
+
+	// DataDir is the path prefix for chunks/rules/index. Default /var/lib/loki.
+	DataDir string `yaml:"data_dir,omitempty"`
+
+	// OpenFirewallPort, when true, opens ListenPort in firewalld on the
+	// install host (if firewalld is running). Default false.
+	OpenFirewallPort bool `yaml:"open_firewall_port,omitempty"`
+
+	// ZipPath, when set, is an absolute path to a pre-staged
+	// loki-linux-<arch>.zip ON THE INSTALL HOST, for air-gapped sites.
+	ZipPath string `yaml:"zip_path,omitempty"`
+
+	// DownloadBaseURL overrides where the zip is fetched from when ZipPath
+	// is empty and a specific Version is pinned. Default:
+	//   https://github.com/grafana/loki/releases/download
+	// The step appends /v<ver>/loki-linux-<arch>.zip.
+	DownloadBaseURL string `yaml:"download_base_url,omitempty"`
 }
 
 // PerfTest configures the optional gpcheckperf step run after smoketest.
@@ -260,7 +374,26 @@ type EDBCfg struct {
 	Source string `yaml:"source,omitempty"`
 
 	SubscriptionToken string `yaml:"subscription_token,omitempty"` // can also come from $EDB_SUBSCRIPTION_TOKEN. Required when Source == "online".
-	OSMajor           int    `yaml:"os_major"`                     // 8 or 9
+	OSMajor           int    `yaml:"os_major"`                     // 7 (RHEL/OL 7.9, yum), 8, or 9 (dnf)
+
+	// WHPGMajor pins the WarehousePG major version (6 or 7). Optional —
+	// when 0 it's derived from the leading integer of cluster.version
+	// (e.g. "6.27.0" -> 6). Set it explicitly when the version string
+	// doesn't start with the major you want the deployer to assume.
+	WHPGMajor int `yaml:"whpg_major,omitempty"`
+
+	// InstallHome overrides the WHPG install prefix. Default
+	// /usr/edb/whpg<major>. Only needed for RPMs installed with a custom
+	// --prefix.
+	InstallHome string `yaml:"install_home,omitempty"`
+
+	// ServerPackage / ClientsPackage override the package names dnf/yum
+	// installs. Defaults: warehouse-pg-<major> and warehouse-pg-clients
+	// (the unversioned clients name EDB documents for both 6 and 7). Set
+	// ClientsPackage to warehouse-pg-<major>-clients if your repo ships a
+	// versioned clients RPM.
+	ServerPackage  string `yaml:"server_package,omitempty"`
+	ClientsPackage string `yaml:"clients_package,omitempty"`
 
 	// AirgappedHTTP configures an internal HTTP/HTTPS package mirror.
 	// Set when Source == "airgapped_http".
@@ -408,118 +541,6 @@ type InitDB struct {
 	DatabasesToCreate []string `yaml:"databases_to_create,omitempty"` // additional databases to CREATE after gpinitsystem (beyond db_name)
 }
 
-// Prometheus configures the optional `prometheus` pipeline step, which
-// installs and runs a Prometheus server on one cluster host BEFORE the
-// observability collector and Enterprise Manager steps.
-//
-// Why this step exists: the collector pushes metrics via Prometheus
-// remote-write and WEM queries Prometheus over HTTP, but neither deploys
-// Prometheus — the original tool assumed it already existed somewhere.
-// This step stands up a Prometheus instance so a from-scratch deploy has a
-// metrics backend without a separate manual install.
-//
-// Auto-wiring: when Enabled and the corresponding WEM URLs are left empty,
-// the deployer fills them in to point at this instance:
-//
-//   - wem.prometheus_url               -> http://<install_host>:<port>
-//   - wem.prometheus_remote_write_url  -> http://<install_host>:<port>/api/v1/write
-//
-// (Remote-write requires Prometheus 2.54+ with the remote-write receiver
-// enabled, which this step turns on via --web.enable-remote-write-receiver.)
-//
-// Loki is NOT provided by this step — the collector still needs
-// wem.loki_endpoint set to a reachable Loki if you want logs shipped.
-type Prometheus struct {
-	Enabled bool `yaml:"enabled"` // master switch — false (or block omitted) skips the step
-
-	// Version of Prometheus to install, e.g. "2.55.1". Used to build the
-	// download URL and the install directory. Default "2.55.1".
-	Version string `yaml:"version,omitempty"`
-
-	// InstallHost is the cluster host (address, as in coordinator/segments)
-	// to install Prometheus on. Default: the coordinator address.
-	InstallHost string `yaml:"install_host,omitempty"`
-
-	// ListenPort is the TCP port Prometheus binds. Default 9090.
-	ListenPort int `yaml:"listen_port,omitempty"`
-
-	// ScrapeInterval / RetentionTime are passed to prometheus.yml and the
-	// systemd unit. Defaults "15s" and "15d".
-	ScrapeInterval string `yaml:"scrape_interval,omitempty"`
-	RetentionTime  string `yaml:"retention_time,omitempty"`
-
-	// DataDir is the TSDB storage path. Default /var/lib/prometheus.
-	DataDir string `yaml:"data_dir,omitempty"`
-
-	// EnableRemoteWriteReceiver toggles --web.enable-remote-write-receiver
-	// so the WHPG collector can remote_write into this instance. Default
-	// true (that's the whole point of installing it here).
-	EnableRemoteWriteReceiver *bool `yaml:"enable_remote_write_receiver,omitempty"`
-
-	// OpenFirewallPort, when true, opens ListenPort in firewalld on the
-	// install host (if firewalld is running). Default false — most
-	// deployments disable firewalld in osprep anyway.
-	OpenFirewallPort bool `yaml:"open_firewall_port,omitempty"`
-
-	// TarballPath, when set, is an absolute path to a pre-staged
-	// prometheus-<ver>.linux-<arch>.tar.gz ON THE INSTALL HOST. Use this
-	// for air-gapped sites with no outbound internet — the step copies/
-	// extracts from here instead of downloading from GitHub.
-	TarballPath string `yaml:"tarball_path,omitempty"`
-
-	// DownloadBaseURL overrides where the tarball is fetched from when
-	// TarballPath is empty. Default:
-	//   https://github.com/prometheus/prometheus/releases/download
-	// The step appends /v<ver>/prometheus-<ver>.linux-<arch>.tar.gz.
-	DownloadBaseURL string `yaml:"download_base_url,omitempty"`
-}
-
-// Loki configures the optional `loki` pipeline step, which installs and runs
-// a Grafana Loki server (monolithic mode) on one cluster host BEFORE the
-// collector/wem steps.
-//
-// Why this step exists: the WHPG observability collector ships logs to Loki,
-// and — critically — the EDB `deploy-observability` tool refuses to generate
-// the alloy config at all unless its Loki endpoint answers a readiness check
-// first. So without a reachable Loki the collector produces NO config and
-// alloy crash-loops, taking metrics down with it. This step stands up a Loki
-// so a from-scratch deploy has a log backend and the collector can start.
-//
-// Loki is a single Go binary (runs fine on EL7's glibc) distributed as a
-// .zip. Online installs use GitHub's /releases/latest/download redirect by
-// default (or a pinned version); air-gapped sites set zip_path.
-type Loki struct {
-	Enabled bool `yaml:"enabled"` // master switch — false (or block omitted) skips the step
-
-	// Version of Loki to install, e.g. "3.7.0". Default "latest", which uses
-	// GitHub's releases/latest/download redirect (no version pinning needed).
-	Version string `yaml:"version,omitempty"`
-
-	// InstallHost is the cluster host (address) to install Loki on.
-	// Default: the coordinator address.
-	InstallHost string `yaml:"install_host,omitempty"`
-
-	// ListenPort is the HTTP port Loki binds. Default 3100.
-	ListenPort int `yaml:"listen_port,omitempty"`
-
-	// DataDir is the path prefix for chunks/rules/index. Default /var/lib/loki.
-	DataDir string `yaml:"data_dir,omitempty"`
-
-	// OpenFirewallPort, when true, opens ListenPort in firewalld on the
-	// install host (if firewalld is running). Default false.
-	OpenFirewallPort bool `yaml:"open_firewall_port,omitempty"`
-
-	// ZipPath, when set, is an absolute path to a pre-staged
-	// loki-linux-<arch>.zip ON THE INSTALL HOST, for air-gapped sites.
-	ZipPath string `yaml:"zip_path,omitempty"`
-
-	// DownloadBaseURL overrides where the zip is fetched from when ZipPath
-	// is empty and a specific Version is pinned. Default:
-	//   https://github.com/grafana/loki/releases/download
-	// The step appends /v<ver>/loki-linux-<arch>.zip.
-	DownloadBaseURL string `yaml:"download_base_url,omitempty"`
-}
-
 func Load(path string) (*Cluster, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -566,6 +587,11 @@ func Load(path string) (*Cluster, error) {
 	}
 	if c.InitDB.Encoding == "" {
 		c.InitDB.Encoding = "UNICODE"
+	}
+	// Default the OS major to 9 when unset, matching the original tool's
+	// implicit RHEL/Rocky 9 assumption.
+	if c.EDB.OSMajor == 0 {
+		c.EDB.OSMajor = 9
 	}
 	// Prometheus step normalization + auto-wiring. If the block is absent
 	// but WEM/observability is enabled, default to installing Prometheus
@@ -714,8 +740,38 @@ func (c *Cluster) Validate() error {
 	default:
 		return fmt.Errorf("edb.source must be one of: online, airgapped_http, airgapped_local (got %q)", c.EDB.Source)
 	}
-	if c.EDB.OSMajor != 8 && c.EDB.OSMajor != 9 {
-		return fmt.Errorf("edb.os_major must be 8 or 9 (RHEL/Rocky/Oracle)")
+	if c.EDB.OSMajor != 7 && c.EDB.OSMajor != 8 && c.EDB.OSMajor != 9 {
+		return fmt.Errorf("edb.os_major must be 7, 8, or 9 (RHEL/Rocky/Oracle Linux)")
+	}
+	// WarehousePG major must be 6 or 7. Derived from edb.whpg_major or the
+	// leading integer of version; we re-parse here rather than import the
+	// product package (which imports config) to avoid a cycle.
+	major := c.EDB.WHPGMajor
+	if major == 0 {
+		major = leadingVersionInt(c.Version)
+	}
+	if major != 6 && major != 7 {
+		return fmt.Errorf("WarehousePG major must be 6 or 7 (got %d from version %q / edb.whpg_major %d). "+
+			"Set edb.whpg_major explicitly if your version string is unusual", major, c.Version, c.EDB.WHPGMajor)
+	}
+	// EDB ships WHPG 6 for RHEL/CentOS 7 and 8, and WHPG 7 for 8 and 9.
+	// Warn-by-erroring on the two combinations EDB doesn't publish, so the
+	// deploy fails early at validate rather than late at `dnf install`.
+	if major == 6 && c.EDB.OSMajor == 9 {
+		return fmt.Errorf("WarehousePG 6 is not published for RHEL/Oracle Linux 9 (EDB ships WHPG 6 for EL7/EL8 only). " +
+			"Use os_major 7 or 8 for WHPG 6, or deploy WHPG 7 on EL9")
+	}
+	if major == 7 && c.EDB.OSMajor == 7 {
+		return fmt.Errorf("WarehousePG 7 is not published for RHEL/Oracle Linux 7 (EDB ships WHPG 7 for EL8/EL9 only). " +
+			"Use WHPG 6 for EL7")
+	}
+	// cgroup v2 is unavailable on EL7's kernel. The cgroup-v2 resource
+	// manager (group-v2) therefore can't be used there; reject the
+	// combination with a clear pointer rather than failing deep inside
+	// gpstart.
+	if c.EDB.OSMajor == 7 && c.OS.EnableCgroupV2 {
+		return fmt.Errorf("os.enable_cgroup_v2 cannot be true on RHEL/Oracle Linux 7 (no cgroup v2 in the EL7 kernel). " +
+			"Set os.enable_cgroup_v2: false — WHPG 6 on EL7 uses the cgroup-v1 resource group model")
 	}
 	// Standby validation: standby must be a different host than the coordinator
 	// because gpinitsystem -s requires the standby to live somewhere with its own
@@ -767,6 +823,22 @@ func (c *Cluster) Validate() error {
 }
 
 var extNameRE = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+
+// leadingVersionInt parses the integer prefix of a dotted version string
+// ("6.27.0" -> 6, "7" -> 7, "" -> 0). Used by Validate to determine the
+// WarehousePG major without importing the product package (which imports
+// this one).
+func leadingVersionInt(v string) int {
+	v = strings.TrimSpace(v)
+	if dot := strings.IndexByte(v, '.'); dot >= 0 {
+		v = v[:dot]
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0
+	}
+	return n
+}
 
 // initFuncRE allows `name` or `schema.name` — both made of standard
 // identifier chars. Used to validate Extension.InitFunction.

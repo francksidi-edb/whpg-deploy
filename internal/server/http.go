@@ -208,27 +208,36 @@ func (a *API) getStream(w http.ResponseWriter, r *http.Request) {
 // exactly so we can decode straight into it. The Filename field is only
 // consumed by /save.
 type wizardRequest struct {
-	Filename         string                  `json:"filename,omitempty"`
-	Hosts            []string                `json:"hosts"`
-	Coordinator      string                  `json:"coordinator"`
-	Standby          string                  `json:"standby"`
-	EnableMirroring  bool                    `json:"enable_mirroring"`
-	PrimariesPerHost int                     `json:"primaries_per_host"` // → expanded to SegmentDirs
-	SSHUser          string                  `json:"ssh_user"`
-	SSHKeyPath       string                  `json:"ssh_key_path"`
-	OSMajor          int                     `json:"os_major"`
-	AllowRootEBS     bool                    `json:"allow_root_ebs"`
-	IncludeVector    bool                    `json:"include_vector"`
-	IncludePGAA      bool                    `json:"include_pgaa"`
-	IncludePXF       bool                    `json:"include_pxf"`
-	PXFMinIOEndpoint string                  `json:"pxf_minio_endpoint"`
-	PXFMinIOAccess   string                  `json:"pxf_minio_access"`
-	IncludePerfTest  bool                    `json:"include_perftest"`
-	IncludeWEM       bool                    `json:"include_wem"`
-	WEMPrometheusURL string                  `json:"wem_prometheus_url"`
-	WEMLokiURL       string                  `json:"wem_loki_url"`
-	Addons           []string                `json:"addons,omitempty"`
-	CustomExtensions []customExtensionParams `json:"custom_extensions,omitempty"`
+	Filename              string                  `json:"filename,omitempty"`
+	Hosts                 []string                `json:"hosts"`
+	Coordinator           string                  `json:"coordinator"`
+	Standby               string                  `json:"standby"`
+	EnableMirroring       bool                    `json:"enable_mirroring"`
+	PrimariesPerHost      int                     `json:"primaries_per_host"` // → expanded to SegmentDirs
+	SSHUser               string                  `json:"ssh_user"`
+	SSHKeyPath            string                  `json:"ssh_key_path"`
+	OSMajor               int                     `json:"os_major"`
+	WHPGMajor             int                     `json:"whpg_major"`
+	Version               string                  `json:"version"`
+	AllowRootEBS          bool                    `json:"allow_root_ebs"`
+	IncludeVector         bool                    `json:"include_vector"`
+	IncludePGAA           bool                    `json:"include_pgaa"`
+	IncludePXF            bool                    `json:"include_pxf"`
+	PXFMinIOEndpoint      string                  `json:"pxf_minio_endpoint"`
+	PXFMinIOAccess        string                  `json:"pxf_minio_access"`
+	IncludePerfTest       bool                    `json:"include_perftest"`
+	IncludeWEM            bool                    `json:"include_wem"`
+	WEMPrometheusURL      string                  `json:"wem_prometheus_url"`
+	WEMLokiURL            string                  `json:"wem_loki_url"`
+	IncludePrometheus     bool                    `json:"include_prometheus"`
+	PrometheusVersion     string                  `json:"prometheus_version"`
+	PrometheusInstallHost string                  `json:"prometheus_install_host"`
+	PrometheusPort        int                     `json:"prometheus_port"`
+	IncludeLoki           bool                    `json:"include_loki"`
+	LokiInstallHost       string                  `json:"loki_install_host"`
+	LokiPort              int                     `json:"loki_port"`
+	Addons                []string                `json:"addons,omitempty"`
+	CustomExtensions      []customExtensionParams `json:"custom_extensions,omitempty"`
 
 	// Package source selector. One of "online", "airgapped_http",
 	// "airgapped_local". Empty defaults to "online" server-side.
@@ -291,9 +300,13 @@ func (req *wizardRequest) toAnswers() *wizard.Answers {
 		mirs[i] = "/data/primary_mirror" + suffix
 	}
 
+	major := req.WHPGMajor
+	if major != 6 && major != 7 {
+		major = 7
+	}
 	addons := req.Addons
 	if len(addons) == 0 {
-		addons = wizard.DefaultAddons()
+		addons = wizard.DefaultAddonsFor(major)
 	} else if len(addons) == 1 && addons[0] == "__none__" {
 		addons = []string{} // explicit empty
 	}
@@ -324,28 +337,37 @@ func (req *wizardRequest) toAnswers() *wizard.Answers {
 	}
 
 	return &wizard.Answers{
-		Hosts:            req.Hosts,
-		Coordinator:      req.Coordinator,
-		Standby:          req.Standby,
-		SegmentDirs:      segs,
-		MirrorDirs:       mirs,
-		EnableMirroring:  req.EnableMirroring,
-		SSHUser:          req.SSHUser,
-		SSHKeyPath:       req.SSHKeyPath,
-		OSMajor:          req.OSMajor,
-		AllowRootEBS:     req.AllowRootEBS,
-		IncludeVector:    req.IncludeVector,
-		IncludePGAA:      req.IncludePGAA,
-		IncludePXF:       req.IncludePXF,
-		PXFMinIOEndpoint: req.PXFMinIOEndpoint,
-		PXFMinIOAccess:   req.PXFMinIOAccess,
-		IncludePerfTest:  req.IncludePerfTest,
-		IncludeWEM:       req.IncludeWEM,
-		WEMPrometheusURL: req.WEMPrometheusURL,
-		WEMLokiURL:       req.WEMLokiURL,
-		Addons:           addons,
-		CustomExtensions: customs,
-		Source:           source,
+		Hosts:                 req.Hosts,
+		Coordinator:           req.Coordinator,
+		Standby:               req.Standby,
+		SegmentDirs:           segs,
+		MirrorDirs:            mirs,
+		EnableMirroring:       req.EnableMirroring,
+		SSHUser:               req.SSHUser,
+		SSHKeyPath:            req.SSHKeyPath,
+		OSMajor:               req.OSMajor,
+		WHPGMajor:             major,
+		Version:               req.Version,
+		AllowRootEBS:          req.AllowRootEBS,
+		IncludeVector:         req.IncludeVector,
+		IncludePGAA:           req.IncludePGAA,
+		IncludePXF:            req.IncludePXF,
+		PXFMinIOEndpoint:      req.PXFMinIOEndpoint,
+		PXFMinIOAccess:        req.PXFMinIOAccess,
+		IncludePerfTest:       req.IncludePerfTest,
+		IncludeWEM:            req.IncludeWEM,
+		WEMPrometheusURL:      req.WEMPrometheusURL,
+		WEMLokiURL:            req.WEMLokiURL,
+		IncludePrometheus:     req.IncludePrometheus,
+		PrometheusVersion:     req.PrometheusVersion,
+		PrometheusInstallHost: req.PrometheusInstallHost,
+		PrometheusPort:        req.PrometheusPort,
+		IncludeLoki:           req.IncludeLoki,
+		LokiInstallHost:       req.LokiInstallHost,
+		LokiPort:              req.LokiPort,
+		Addons:                addons,
+		CustomExtensions:      customs,
+		Source:                source,
 		AirgappedHTTP: wizard.AirgappedHTTPParams{
 			BaseURL:       strings.TrimSpace(req.AirgappedHTTP.BaseURL),
 			GPGCheck:      req.AirgappedHTTP.GPGCheck,
@@ -407,8 +429,8 @@ func (req *wizardRequest) validateRequest() error {
 			return fmt.Errorf("standby %q is not in the hosts list", req.Standby)
 		}
 	}
-	if req.OSMajor != 8 && req.OSMajor != 9 {
-		return fmt.Errorf("os_major must be 8 or 9 (got %d)", req.OSMajor)
+	if req.OSMajor != 7 && req.OSMajor != 8 && req.OSMajor != 9 {
+		return fmt.Errorf("os_major must be 7, 8, or 9 (got %d)", req.OSMajor)
 	}
 
 	// Source validation. Empty is treated as "online" downstream so we

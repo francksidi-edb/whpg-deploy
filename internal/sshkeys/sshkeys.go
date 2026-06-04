@@ -7,6 +7,7 @@ import (
 
 	"github.com/EnterpriseDB/whpg-deploy/internal/config"
 	"github.com/EnterpriseDB/whpg-deploy/internal/logx"
+	"github.com/EnterpriseDB/whpg-deploy/internal/product"
 	"github.com/EnterpriseDB/whpg-deploy/internal/ssh"
 )
 
@@ -102,7 +103,7 @@ func Setup(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logg
 	prep := fmt.Sprintf(
 		`sudo -u %[1]s bash -c 'cat > /home/%[1]s/.ssh/config <<EOF
 Host *
-    StrictHostKeyChecking accept-new
+    StrictHostKeyChecking no
     LogLevel ERROR
 EOF
 chmod 600 /home/%[1]s/.ssh/config'`, c.AdminUser)
@@ -112,7 +113,7 @@ chmod 600 /home/%[1]s/.ssh/config'`, c.AdminUser)
 
 	log.Info("running gpssh-exkeys for n-n passwordless SSH (as gpadmin login shell)")
 	exkeys := fmt.Sprintf(
-		`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && gpssh-exkeys -f %s'`,
+		`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && gpssh-exkeys -f %s'`,
 		c.AdminUser, hostfilePath)
 	if _, err := coord.MustRun(ctx, exkeys); err != nil {
 		return fmt.Errorf("gpssh-exkeys: %w", err)

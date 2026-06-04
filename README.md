@@ -19,7 +19,7 @@ Bringing up a new WarehousePG 7.x cluster the textbook way is a half-day of care
 - Resource manager activation: `gp_resource_manager = group-v2` + a full restart (`gpstop -far`) once cgroup v2 is in place
 - Observability: WHPG observability collector on every host pushing to Prometheus + Loki, then WEM portal on the coordinator
 
-`whpg-deploy` encodes all of that into a 13-step idempotent pipeline. Each step is a Go package that does one thing well, and steps are resumable from any point.
+`whpg-deploy` encodes all of that into a 14-step idempotent pipeline. Each step is a Go package that does one thing well, and steps are resumable from any point.
 
 ---
 
@@ -120,26 +120,25 @@ The UI has two tabs:
 
 | # | Step | What it does |
 |---|---|---|
-| 1 | `preflight` | Validates OS major, RAM, filesystem (XFS recommended) |
+| 1 | `preflight` | Validates OS major (7/8/9), RAM, filesystem (XFS recommended) |
 | 2 | `osprep` | Applies `sysctl`, `limits`, gpadmin user, SELinux, `RemoveIPC`, sshd `MaxStartups`, `/tmp` perms; renders managed `/etc/hosts` block; sets up cgroup v2 + `gpdb.service` |
-| 3 | `install` | Adds EDB repo, installs `warehouse-pg-7` + addon packages |
+| 3 | `install` | Adds the EDB repo, installs the WarehousePG server + clients (`warehouse-pg-<major>` + `warehouse-pg-clients`) + addon packages via `yum` (EL7) or `dnf` (EL8/9) |
 | 4 | `ssh-keys` | gpadmin SSH key generation, `gpssh-exkeys` n-to-n exchange |
 | 5 | `datadirs` | Creates and chowns coordinator + segment + mirror directories |
 | 6 | `verify` | `gpssh` fan-out smoke test across all hosts |
 | 7 | `initdb` | `gpinitsystem` + `gpinitstandby` + bashrc/profile setup for gpadmin |
-| 8 | `resgroup` | Activates `gp_resource_manager = group-v2` via `gpconfig` + `gpstop -far` (full restart). Idempotent. Gated on `os.enable_cgroup_v2` |
-| 9 | `extensions` | dnf installs, `createdb` for diskquota-style singleton DBs, `shared_preload_libraries` + rolling restart, `CREATE EXTENSION`, post-install `init_function` UDFs, PXF init/sync/start |
-| 10 | `smoketest` | `psql` health checks: version, segment count, segment status |
-| 11 | `perftest` *(optional)* | `gpcheckperf` disk + network benchmarks |
-| 12 | `prometheus` *(optional)* | Installs + starts a Prometheus server (remote-write receiver enabled) on the coordinator, as the metrics backend. Auto-enabled when `wem.enabled` is true and no `prometheus` block is supplied |
-| 13 | `loki` *(optional)* | Installs + starts a Grafana Loki server (log backend) on the coordinator. **Required by the collector** — `deploy-observability` won't configure alloy unless Loki is reachable. Auto-enabled when `wem.enabled` is true and no `loki` block is supplied |
-| 14 | `collector` | WHPG observability collector (alloy) on every host pushing metrics to Prometheus and logs to Loki |
-| 15 | `wem` | EDB WHPG Enterprise Manager portal on the coordinator (port 8080) — DB, web UI, optional AI assistant |
+| 8 | `extensions` | dnf installs, `createdb` for diskquota-style singleton DBs, `shared_preload_libraries` + rolling restart, `CREATE EXTENSION`, post-install `init_function` UDFs, PXF init/sync/start |
+| 9 | `smoketest` | `psql` health checks: version, segment count, segment status |
+| 10 | `perftest` *(optional)* | `gpcheckperf` disk + network benchmarks |
+| 11 | `prometheus` *(optional)* | Installs + starts a Prometheus server (remote-write receiver enabled) on the coordinator, as the metrics backend. Auto-enabled when `wem.enabled` is true and no `prometheus` block is supplied |
+| 12 | `loki` *(optional)* | Installs + starts a Grafana Loki server (log backend) on the coordinator. **Required by the collector** — its `deploy-observability` tool refuses to configure alloy unless Loki is reachable. Auto-enabled when `wem.enabled` is true and no `loki` block is supplied |
+| 13 | `collector` | WHPG observability collector (alloy) on every host pushing metrics to Prometheus and logs to Loki |
+| 14 | `wem` | EDB WHPG Enterprise Manager portal on the coordinator (port 8080) — DB, web UI, optional AI assistant |
 
 Run individually:
 ```bash
 ./whpg-deploy --config cluster.yaml osprep
-./whpg-deploy --config cluster.yaml resgroup
+./whpg-deploy --config cluster.yaml loki
 ./whpg-deploy --config cluster.yaml extensions
 ```
 
@@ -153,6 +152,60 @@ Re-deploy from scratch (destroys data):
 ./whpg-deploy reset --yes
 ./whpg-deploy from initdb
 ```
+
+---
+
+## WarehousePG version & OS support
+
+The deployer targets **WarehousePG 6 and 7** across **RHEL / Rocky / Oracle Linux 7, 8, and 9**. Everything version- and OS-specific is derived from two fields — you don't edit code or package names by hand:
+
+| `version` | `edb.os_major` | Package manager | Install prefix | Server / clients packages |
+|---|---|---|---|---|
+| `7.x` | 8 or 9 | `dnf` | `/usr/edb/whpg7` | `warehouse-pg-7` + `warehouse-pg-clients` |
+| `6.x` | 7 or 8 | `7`→`yum`, `8`→`dnf` | `/usr/edb/whpg6` | `warehouse-pg-6` + `warehouse-pg-clients` |
+
+`edb.whpg_major` (6 or 7) is normally inferred from the leading integer of `version`; set it explicitly only if your version string is unusual. Addon/extension RPMs follow the `edb-whpg<major>-*` convention and the FlowServer addon is `whpg<major>-flow-server`, both derived automatically.
+
+**EDB doesn't publish every combination.** WarehousePG 6 ships for EL7/EL8 only, and WarehousePG 7 for EL8/EL9 only — so `whpg-deploy validate` rejects WHPG 6 + EL9 and WHPG 7 + EL7 up front with a clear message rather than failing deep inside the package install.
+
+**cgroup v2 on EL7.** RHEL/Oracle Linux 7's 3.10 kernel has no usable cgroup v2 hierarchy. On EL7 keep `os.enable_cgroup_v2: false` (validation enforces this). There is no dedicated `gp_resource_manager` activation step in the pipeline; if you need per-resource-group quotas, configure them out of band (cgroup-v1 `group` model on EL7, `group-v2` on EL8/9).
+
+A ready-to-edit example for the EL7 target lives at [`configs/cluster_whpg6_el7.yaml`](configs/cluster_whpg6_el7.yaml).
+
+## The `prometheus` step
+
+`collector` remote-writes metrics into Prometheus and `wem` queries Prometheus over HTTP, but historically neither installed it — you had to point the deployer at an existing instance. The `prometheus` step (run **before** `collector` and `wem`) stands one up for you on a cluster host:
+
+```yaml
+prometheus:
+  enabled: true
+  version: "2.55.1"
+  # install_host: node1        # default: coordinator
+  listen_port: 9090
+  retention_time: 15d
+  enable_remote_write_receiver: true   # lets the collector remote_write in
+  # tarball_path: /var/local/prometheus-2.55.1.linux-amd64.tar.gz   # air-gapped
+```
+
+It detects the host arch, creates the `prometheus` user + dirs, downloads the official release tarball (or uses `tarball_path` on air-gapped hosts), installs the binaries, renders `prometheus.yml` + a systemd unit with `--web.enable-remote-write-receiver`, starts the service, and polls `/-/ready`. When enabled, it **auto-fills** `wem.prometheus_url` and `wem.prometheus_remote_write_url` at the new instance if you leave them blank. The block is auto-enabled when `wem.enabled` is true and you didn't supply a `prometheus` block, so a from-scratch deploy gets a metrics backend with no extra wiring.
+
+> The `loki` step (next) installs the log backend. The collector's `deploy-observability` tool **requires** a reachable Loki before it will configure alloy, so on a from-scratch deploy let the `loki` step run (it's auto-enabled with WEM) or point `wem.loki_url` / `wem.loki_endpoint` at an existing Loki.
+
+## The `loki` step
+
+Runs right after `prometheus` and before `collector`. It installs a single-binary Grafana Loki (monolithic mode, filesystem storage) on the configured host — by default the coordinator — and waits for `/ready`.
+
+```yaml
+loki:
+  enabled: true
+  version: "latest"          # GitHub releases/latest/download redirect; or pin e.g. "3.7.0"
+  # install_host: node1       # default: coordinator
+  listen_port: 3100
+  data_dir: /var/lib/loki
+  # zip_path: /var/local/loki-linux-amd64.zip   # air-gapped
+```
+
+This step exists because the collector's `deploy-observability` tool performs a readiness gate against **both** Prometheus and Loki and will not generate the alloy config unless both answer — so a missing Loki silently breaks metrics too, not just logs. When enabled it auto-fills `wem.loki_url` / `wem.loki_endpoint` at the new instance if you leave them blank, and it's auto-enabled when `wem.enabled` is true and no `loki` block is supplied. Loki is a static Go binary and runs on EL7; for air-gapped hosts stage a `loki-linux-<arch>.zip` and set `zip_path`.
 
 ---
 
@@ -177,7 +230,7 @@ Interactive form to generate `cluster.yaml`. Drives the same `wizard.Render()` t
 |---|---|
 | **1. Package source** | Three-button toggle: `online` (default, public EDB repo), `airgapped_http` (internal mirror with optional GPG + basic auth + EPEL mirror), `airgapped_local` (`file://` repo path on every host). Mode-specific fields appear conditionally. |
 | **2. Topology** | Hosts (comma-separated), coordinator, standby, mirroring on/off, primaries per host. |
-| **3. SSH + OS** | SSH user, key path, RHEL/Rocky major version (8 or 9), root-EBS toggle. |
+| **3. SSH + OS** | SSH user, key path, WarehousePG major (6 or 7) + RHEL/Rocky/OL major (7/8/9), root-EBS toggle. |
 | **4. Extensions & observability** | pgvector + vchord, pgaa + Seafowl, PXF + MinIO (with conditional endpoint/access fields), gpcheckperf, WEM (with conditional Prometheus/Loki URLs). |
 | **5. Addon packages** | Three default RPMs (`whpg-backup`, `whpg7-flow-server`, `edb-whpg-copy`) as checkboxes. Add your own RPMs via a free-text input — added entries show as removable badges. |
 | **6. Custom extensions (advanced)** | User-defined extension entries — name, package, database, plus `requires_restart` and `cascade` toggles. For private extension RPMs that follow the same shape as the bundled ones. |
@@ -195,7 +248,7 @@ API surface (POST JSON, returns JSON):
 /api/wizard/save     → { ok, path, backup }
 ```
 
-Validation runs on both endpoints — coordinator must be in the hosts list, standby ≠ coordinator, OS major in {8, 9}, airgapped_http requires `base_url` (and `gpg_key_url` if `gpg_check`), airgapped_local requires an absolute `rpm_dir`. Errors come back as `{error: string}` with a 400 status and render as a red banner above the form.
+Validation runs on both endpoints — coordinator must be in the hosts list, standby ≠ coordinator, OS major in {7, 8, 9}, airgapped_http requires `base_url` (and `gpg_key_url` if `gpg_check`), airgapped_local requires an absolute `rpm_dir`. Errors come back as `{error: string}` with a 400 status and render as a red banner above the form.
 
 ### Auth + binding
 
@@ -232,9 +285,10 @@ Front the UI with nginx + TLS for production deployments. The binary itself does
         │ internal/                    │
         │  preflight  osprep  install  │
         │  ssh-keys  datadirs  verify  │
-        │  initdb  resgroup            │
+        │  initdb  extensions          │
         │  extensions  smoketest       │
-        │  perftest  collector  wem    │
+        │  perftest  prometheus        │
+        │  collector  wem              │
         │  reset  env  wizard          │
         └──────────────┬───────────────┘
                        │
@@ -618,10 +672,11 @@ Pipeline steps:
   datadirs             Create coordinator + segment + mirror directories
   verify               gpssh fan-out connectivity test
   initdb               Run gpinitsystem + gpinitstandby
-  resgroup             Activate gp_resource_manager = group-v2 (gpconfig + gpstop -far)
   extensions           Install extensions and addon packages (incl. diskquota)
   smoketest            Run psql health checks
   perftest             Run gpcheckperf (disk + network)
+  prometheus           Install + run a Prometheus server (metrics backend)
+  loki                 Install + run a Grafana Loki server (log backend, required by collector)
   collector            Deploy WHPG observability collector (alloy → Prometheus + Loki)
   wem                  Deploy WHPG Enterprise Manager portal on the coordinator
 
@@ -679,7 +734,7 @@ Both binaries auto-load `.env` from the current directory, then `~/.config/whpg-
 - **Reboot.** OS tuning is applied via `sysctl --system` and effective immediately. If you need a clean state (pre-existing kernel tuning suspected), set `os.reboot_after_osprep: true` for an automated sequential reboot. **RHEL 8** also needs a reboot to flip cgroup v1 → v2 if `enable_cgroup_v2` is set; the deployer detects this and surfaces the requirement.
 - **`/tmp` permissions.** Some RHEL/Rocky AMIs ship `/tmp` at mode 0755 instead of the standard 1777. `osprep` forces it back idempotently — gpadmin must be able to write there or `gpinitsystem` FATALs early with `/tmp/cluster_tmp_file.<pid>: Permission denied`.
 - **`/etc/hosts`.** With `os.configure_etc_hosts: true`, the deployer maintains a marker-delimited block on every host with all cluster members. Manual entries outside the block are preserved. Required when DNS isn't reliable for the cluster's private addresses.
-- **cgroup v2 + resgroup.** With `os.enable_cgroup_v2: true`, `osprep` installs `/etc/systemd/system/gpdb.service` and delegates the `+cpuset +io +cpu +memory` controllers to gpadmin. The dedicated `resgroup` step then sets `gp_resource_manager = group-v2` and runs `gpstop -far` (full restart, not `-u`: `gp_resource_manager` affects backend cgroup placement at startup, so existing backends keep their old cgroup until they restart).
+- **cgroup v2.** With `os.enable_cgroup_v2: true`, `osprep` installs `/etc/systemd/system/gpdb.service` and delegates the `+cpuset +io +cpu +memory` controllers to gpadmin. Setting `gp_resource_manager = group-v2` and reloading is left to the operator (run `gpconfig -c gp_resource_manager -v group-v2` then `gpstop -far`); there is no longer a dedicated `resgroup` pipeline step.
 - **Library version safety.** When an extension declares a versioned `library_name` like `diskquota-2.3` and the corresponding `.so` is missing on the coordinator, the deployer reads the extension's `.control` file (`default_version` field) and auto-corrects with a clear warning. Prevents the gpstart-can't-load-library death spiral that bricks the whole cluster on a stale `library_name` (e.g. doc says `diskquota-2.2` but EDB shipped 2.3).
 - **alloy startup race.** The `collector` step retries `systemctl is-active alloy` for up to 30 seconds after `deploy-observability` returns, since alloy can take a few seconds to transition `activating` → `active` while reading + validating its config.
 - **Reset and redeploy.** `whpg-deploy reset --yes` is the symmetric inverse of `all`: stops PXF and Seafowl, runs `gpdeletesystem -df`, wipes data dirs and `$PXF_BASE`, removes the deployer block from gpadmin's bashrc/profile, then verifies clean state. Useful for iterating on YAML changes during dev — combined with `from initdb` it's a ~5 min round trip vs. ~14 min for `all`.
@@ -705,10 +760,11 @@ Both binaries auto-load `.env` from the current directory, then `~/.config/whpg-
 │   ├── datadirs/
 │   ├── verify/
 │   ├── initdb/
-│   ├── resgroup/                # gp_resource_manager = group-v2 + gpstop -far
 │   ├── extensions/              # CREATE EXTENSION + libraries + PXF init + diskquota
 │   ├── smoketest/
 │   ├── perftest/                # gpcheckperf wrapper
+│   ├── prometheus/              # installs the Prometheus metrics backend
+│   ├── loki/                    # installs the Loki log backend (required by collector)
 │   ├── collector/               # alloy → Prometheus + Loki
 │   ├── wem/                     # WHPG Enterprise Manager portal
 │   ├── reset/                   # tear-down + verify-clean
@@ -729,7 +785,7 @@ Both binaries auto-load `.env` from the current directory, then `~/.config/whpg-
 ## Roadmap
 
 Shipped:
-- 13-step pipeline with resume-from-step
+- 14-step pipeline with resume-from-step
 - CLI + Web UI sharing the same engine
 - Interactive wizard with annotated YAML output
 - 6 extensions (pgvector, vchord, pgaudit, pgaa, pxf, diskquota)
@@ -740,7 +796,7 @@ Shipped:
 - Logo + favicon in UI
 - Managed `/etc/hosts` block on every cluster host
 - cgroup v2 + `gpdb.service` + delegated controllers
-- `gp_resource_manager = group-v2` activation step (`resgroup`)
+- `prometheus` + `loki` backend install steps (auto-enabled with WEM)
 - Extension lifecycle hooks: `create_database` (pre-restart) + `init_function` (post-CREATE EXTENSION)
 - Library-version auto-correction from `.control` files (avoids gpstart load failures)
 - Observability collector (alloy → Prometheus + Loki) with retry-aware health check

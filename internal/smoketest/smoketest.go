@@ -7,6 +7,7 @@ import (
 
 	"github.com/EnterpriseDB/whpg-deploy/internal/config"
 	"github.com/EnterpriseDB/whpg-deploy/internal/logx"
+	"github.com/EnterpriseDB/whpg-deploy/internal/product"
 	"github.com/EnterpriseDB/whpg-deploy/internal/ssh"
 )
 
@@ -39,7 +40,7 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 	psql := func(label, db, sql string) error {
 		log.Info(fmt.Sprintf("─── %s ─────────────────────────────────────────────", label))
 		cmd := fmt.Sprintf(
-			`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && psql -p %[2]d -d %[3]s -X -c %[4]q 2>&1'`,
+			`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && psql -p %[2]d -d %[3]s -X -c %[4]q 2>&1'`,
 			c.AdminUser, c.InitDB.CoordinatorPort, db, sql)
 		out, err := coord.MustRun(ctx, cmd)
 		for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
@@ -61,7 +62,7 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 		// Escape backslashes for the shell layer. Inside Go's %q the backslash is
 		// preserved; the shell sees `'\dx'` which psql interprets as the meta-command.
 		cmd := fmt.Sprintf(
-			`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && psql -p %[2]d -d %[3]s -X -c %[4]q 2>&1'`,
+			`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && psql -p %[2]d -d %[3]s -X -c %[4]q 2>&1'`,
 			c.AdminUser, c.InitDB.CoordinatorPort, db, meta)
 		out, err := coord.MustRun(ctx, cmd)
 		for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
@@ -111,7 +112,7 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 
 	// Down-segment check: count anything with status != 'u'.
 	checkDown := fmt.Sprintf(
-		`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && psql -p %[2]d -d %[3]s -X -t -A -c "select count(*) from gp_segment_configuration where status <> '"'"'u'"'"';" 2>&1'`,
+		`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && psql -p %[2]d -d %[3]s -X -t -A -c "select count(*) from gp_segment_configuration where status <> '"'"'u'"'"';" 2>&1'`,
 		c.AdminUser, c.InitDB.CoordinatorPort, c.InitDB.DBName)
 	out, err := coord.MustRun(ctx, checkDown)
 	if err != nil {
@@ -128,7 +129,7 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 	if c.Standby != nil {
 		log.Info(fmt.Sprintf("─── check 6/5: standby coordinator (%s) ─────────────", c.Standby.Hostname))
 		gpstate := fmt.Sprintf(
-			`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && export COORDINATOR_DATA_DIRECTORY=%[2]s/gpseg-1 && gpstate -f 2>&1'`,
+			`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && export `+product.DataDirEnv(c)+`=%[2]s/gpseg-1 && gpstate -f 2>&1'`,
 			c.AdminUser, c.DataDirs.CoordinatorDir)
 		out, err := coord.MustRun(ctx, gpstate)
 		for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {

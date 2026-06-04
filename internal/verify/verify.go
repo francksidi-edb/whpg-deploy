@@ -7,6 +7,7 @@ import (
 
 	"github.com/EnterpriseDB/whpg-deploy/internal/config"
 	"github.com/EnterpriseDB/whpg-deploy/internal/logx"
+	"github.com/EnterpriseDB/whpg-deploy/internal/product"
 	"github.com/EnterpriseDB/whpg-deploy/internal/ssh"
 )
 
@@ -22,9 +23,9 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 	if coord == nil {
 		return fmt.Errorf("no SSH to coordinator")
 	}
-	log.Info("running gpssh ls /usr/edb/whpg7 across the cluster (as gpadmin login shell)")
+	log.Info("running gpssh ls " + product.Home(c) + " across the cluster (as gpadmin login shell)")
 	cmd := fmt.Sprintf(
-		`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && gpssh -f /home/%[1]s/hostfile_exkeys -e "ls -ld /usr/edb/whpg7"'`,
+		`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && gpssh -f /home/%[1]s/hostfile_exkeys -e "ls -ld `+product.Home(c)+`"'`,
 		c.AdminUser)
 	out, err := coord.MustRun(ctx, cmd)
 	if err != nil {
@@ -73,10 +74,10 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 		}
 	}
 	if len(bad) > 0 {
-		return fmt.Errorf("verify: %d host(s) did not show %s ownership of /usr/edb/whpg7: %s",
+		return fmt.Errorf("verify: %d host(s) did not show %s ownership of "+product.Home(c)+": %s",
 			len(bad), c.AdminUser, strings.Join(bad, ", "))
 	}
-	log.Info(fmt.Sprintf("verified /usr/edb/whpg7 ownership on %d hosts: %s",
+	log.Info(fmt.Sprintf("verified "+product.Home(c)+" ownership on %d hosts: %s",
 		len(hostsOK), strings.Join(keysOf(hostsOK), ", ")))
 	return nil
 }

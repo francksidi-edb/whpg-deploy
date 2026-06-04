@@ -8,6 +8,7 @@ import (
 
 	"github.com/EnterpriseDB/whpg-deploy/internal/config"
 	"github.com/EnterpriseDB/whpg-deploy/internal/logx"
+	"github.com/EnterpriseDB/whpg-deploy/internal/product"
 	"github.com/EnterpriseDB/whpg-deploy/internal/ssh"
 )
 
@@ -35,7 +36,7 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 		if err := addRepo(ctx, cli, c, log); err != nil {
 			return fmt.Errorf("[%s] add repo: %w", host, err)
 		}
-		log.Info(fmt.Sprintf("[%s] dnf install warehouse-pg-7 + warehouse-pg-7-clients", host))
+		log.Info(fmt.Sprintf("[%s] %s install %s + %s", host, product.PkgMgr(c), product.ServerPackage(c), product.ClientsPackage(c)))
 		if err := installPackages(ctx, cli, c); err != nil {
 			return fmt.Errorf("[%s] install packages: %w", host, err)
 		}
@@ -43,7 +44,7 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 			return fmt.Errorf("[%s] chown: %w", host, err)
 		}
 		log.Info(fmt.Sprintf("[%s] verifying postgres --gp-version contains %s", host, c.Version))
-		if err := verifyVersion(ctx, cli, c.Version); err != nil {
+		if err := verifyVersion(ctx, cli, c, c.Version); err != nil {
 			return fmt.Errorf("[%s] version mismatch: %w", host, err)
 		}
 		log.Info(fmt.Sprintf("[%s] install OK", host))
@@ -108,13 +109,14 @@ func addRepo(ctx context.Context, cli *ssh.Client, c *config.Cluster, log logx.L
 				"/etc/yum.repos.d/whpg-airgapped.repo /etc/yum.repos.d/whpg-airgapped-local.repo")
 	}
 
+	pm := product.PkgMgr(c)
 	switch c.EDB.Source {
 	case "online":
 		return addRepoOnline(ctx, cli, c.EDB.SubscriptionToken)
 	case "airgapped_http":
-		return addRepoAirgappedHTTP(ctx, cli, c.EDB.AirgappedHTTP)
+		return addRepoAirgappedHTTP(ctx, cli, c.EDB.AirgappedHTTP, pm)
 	case "airgapped_local":
-		return addRepoAirgappedLocal(ctx, cli, c.EDB.AirgappedLocal)
+		return addRepoAirgappedLocal(ctx, cli, c.EDB.AirgappedLocal, pm)
 	default:
 		// Validate() already guards against this, but defense in depth.
 		return fmt.Errorf("unsupported edb.source %q", c.EDB.Source)
@@ -158,7 +160,7 @@ func addRepoOnline(ctx context.Context, cli *ssh.Client, token string) error {
 //
 // Basic auth (if configured) is encoded into the baseurl: dnf supports
 // `https://user:pass@host/path` form natively.
-func addRepoAirgappedHTTP(ctx context.Context, cli *ssh.Client, cfg *config.AirgappedHTTPCfg) error {
+func addRepoAirgappedHTTP(ctx context.Context, cli *ssh.Client, cfg *config.AirgappedHTTPCfg, pm string) error {
 	// Resolve basic-auth password from env if configured. We do this
 	// here on the deployer side rather than passing the env name and
 	// letting the remote shell expand it — keeps the secret out of any
@@ -233,7 +235,7 @@ chmod 0644 "$tmp"; mv -f "$tmp" /etc/yum.repos.d/whpg-airgapped.repo`,
 	// Refresh metadata explicitly so the next install step doesn't have
 	// to think about it. dnf clean all + makecache catches stale repodata
 	// from a previous failed run.
-	if _, err := cli.MustRun(ctx, `dnf -y clean all && dnf -y makecache --repo=whpg-airgapped`); err != nil {
+	if _, err := cli.MustRun(ctx, fmt.Sprintf(`%[1]s -y clean all && %[1]s -y makecache --disablerepo='*' --enablerepo='whpg-airgapped*'`, pm)); err != nil {
 		return fmt.Errorf("dnf makecache: %w", err)
 	}
 	return nil
@@ -244,7 +246,7 @@ chmod 0644 "$tmp"; mv -f "$tmp" /etc/yum.repos.d/whpg-airgapped.repo`,
 // createrepo_c on the RPM tree). We verify that explicitly with a clear
 // error message — without repodata, dnf would fail with a confusing
 // "Cannot find a valid baseurl for repo".
-func addRepoAirgappedLocal(ctx context.Context, cli *ssh.Client, cfg *config.AirgappedLocalCfg) error {
+func addRepoAirgappedLocal(ctx context.Context, cli *ssh.Client, cfg *config.AirgappedLocalCfg, pm string) error {
 	// Verify the directory + repodata exist before we render anything.
 	check := fmt.Sprintf(`test -d %[1]q && test -d %[1]q/repodata && test -f %[1]q/repodata/repomd.xml`,
 		cfg.RPMDir)
@@ -286,7 +288,7 @@ chmod 0644 "$tmp"; mv -f "$tmp" /etc/yum.repos.d/whpg-airgapped-local.repo`,
 
 	// makecache against the local repo specifically. Fast — it's just
 	// reading repomd.xml off disk.
-	if _, err := cli.MustRun(ctx, `dnf -y clean all && dnf -y makecache --repo=whpg-airgapped-local`); err != nil {
+	if _, err := cli.MustRun(ctx, fmt.Sprintf(`%[1]s -y clean all && %[1]s -y makecache --disablerepo='*' --enablerepo='whpg-airgapped-local'`, pm)); err != nil {
 		return fmt.Errorf("dnf makecache: %w", err)
 	}
 	return nil
@@ -340,12 +342,22 @@ func installPackages(ctx context.Context, cli *ssh.Client, c *config.Cluster) er
 	// at install time instead of a silent fallback to the public internet.
 	steps := []string{}
 	repoScope := ""
+	pm := product.PkgMgr(c) // "yum" on EL7, "dnf" on EL8/EL9
 
 	switch c.EDB.Source {
 	case "online":
+		// EPEL provides runtime deps WHPG needs (e.g. libuv). How you add
+		// it differs by distro, so try the distro-appropriate options in
+		// order rather than assuming the Fedora RPM (which is correct on
+		// RHEL/Rocky but NOT on Oracle Linux, where it's
+		// oracle-epel-release-el<major>). Skip if EPEL is already present.
 		epelURL := fmt.Sprintf("https://dl.fedoraproject.org/pub/epel/epel-release-latest-%d.noarch.rpm", c.EDB.OSMajor)
-		steps = append(steps, fmt.Sprintf("dnf -y install %s || true", epelURL))
-		// online: no scope, dnf can use any enabled repo.
+		epelCmd := fmt.Sprintf(
+			"rpm -q epel-release >/dev/null 2>&1 || rpm -qa 'oracle-epel-release*' 2>/dev/null | grep -q . || "+
+				"%[1]s -y install oracle-epel-release-el%[2]d || %[1]s -y install epel-release || %[1]s -y install %[3]s",
+			pm, c.EDB.OSMajor, epelURL)
+		steps = append(steps, epelCmd)
+		// online: no scope, the package manager can use any enabled repo.
 	case "airgapped_http":
 		// Scope to our airgapped repos. EPEL is also configured under
 		// the same .repo file so it's covered.
@@ -355,7 +367,8 @@ func installPackages(ctx context.Context, cli *ssh.Client, c *config.Cluster) er
 	}
 
 	steps = append(steps,
-		fmt.Sprintf("dnf -y %s install warehouse-pg-7 warehouse-pg-7-clients", repoScope))
+		fmt.Sprintf("%s -y %s install %s %s", pm, repoScope,
+			product.ServerPackage(c), product.ClientsPackage(c)))
 
 	for _, s := range steps {
 		if _, err := cli.MustRun(ctx, s); err != nil {
@@ -384,8 +397,8 @@ func chownInstall(ctx context.Context, cli *ssh.Client, user string) error {
 	return err
 }
 
-func verifyVersion(ctx context.Context, cli *ssh.Client, want string) error {
-	cmd := ". /usr/edb/whpg7/greenplum_path.sh && /usr/edb/whpg7/bin/postgres --gp-version"
+func verifyVersion(ctx context.Context, cli *ssh.Client, c *config.Cluster, want string) error {
+	cmd := ". " + product.PathSh(c) + " && " + product.Bin(c) + "/postgres --gp-version"
 	out, err := cli.MustRun(ctx, cmd)
 	if err != nil {
 		return err

@@ -50,6 +50,8 @@ type Answers struct {
 	SSHUser          string
 	SSHKeyPath       string
 	OSMajor          int
+	WHPGMajor        int    // 6 or 7; 0 -> defaults to 7
+	Version          string // expected WHPG version string; "" -> per-major default
 	AllowRootEBS     bool
 	IncludePXF       bool
 	PXFMinIOEndpoint string
@@ -62,6 +64,18 @@ type Answers struct {
 	IncludeWEM       bool
 	WEMPrometheusURL string // for WEM queries (http://prom:9090)
 	WEMLokiURL       string // for WEM queries (http://loki:3100)
+
+	// Prometheus server install (runs before collector/wem)
+	IncludePrometheus     bool
+	PrometheusVersion     string
+	PrometheusInstallHost string // default: coordinator
+	PrometheusPort        int    // default 9090
+
+	// Loki server install (runs before collector/wem)
+	IncludeLoki     bool
+	LokiVersion     string
+	LokiInstallHost string // default: coordinator
+	LokiPort        int    // default 3100
 
 	// Addons is the flat list of RPM packages installed on every host
 	// during the addon_packages step. If nil, DefaultAddons() is used —
@@ -133,8 +147,45 @@ type CustomExtension struct {
 // New callers (CLI wizard, UI wizard) should always set Addons
 // explicitly — even if it's just to copy DefaultAddons() — so it's
 // clear in the YAML what the user picked vs. what was implicit.
+// DefaultAddons returns the addon set for WHPG 7 (backward-compatible
+// default for callers that don't know the major). Prefer DefaultAddonsFor.
 func DefaultAddons() []string {
-	return []string{"whpg-backup", "whpg7-flow-server", "edb-whpg-copy"}
+	return DefaultAddonsFor(7)
+}
+
+// DefaultAddonsFor returns the default addon RPMs for a given WHPG major.
+// The FlowServer package is version-suffixed (whpg6-flow-server /
+// whpg7-flow-server per EDB docs); whpg-backup and edb-whpg-copy are not.
+func DefaultAddonsFor(major int) []string {
+	if major != 6 && major != 7 {
+		major = 7
+	}
+	return []string{"whpg-backup", fmt.Sprintf("whpg%d-flow-server", major), "edb-whpg-copy"}
+}
+
+// whpgMajor returns the chosen WHPG major (6 or 7), defaulting to 7.
+func (a *Answers) whpgMajor() int {
+	if a.WHPGMajor == 6 || a.WHPGMajor == 7 {
+		return a.WHPGMajor
+	}
+	return 7
+}
+
+// versionString returns the WHPG version to write into the YAML — the
+// caller's explicit value, or a sensible per-major default.
+func (a *Answers) versionString() string {
+	if v := strings.TrimSpace(a.Version); v != "" {
+		return v
+	}
+	if a.whpgMajor() == 6 {
+		return "6.27.0"
+	}
+	return "7.4.0"
+}
+
+// pkgPrefix is the addon/extension RPM prefix, e.g. edb-whpg6 / edb-whpg7.
+func (a *Answers) pkgPrefix() string {
+	return fmt.Sprintf("edb-whpg%d", a.whpgMajor())
 }
 
 // Run is the entry point called by cmd/whpg-deploy. It reads from r,
@@ -236,8 +287,13 @@ func ask(r *bufio.Reader, w io.Writer) (*Answers, error) {
 	a.SSHUser = prompt(r, w, "SSH user the deployer connects as", "root")
 	a.SSHKeyPath = prompt(r, w, "SSH private key path", "/root/.ssh/whpg_bootstrap")
 
-	// OS
-	a.OSMajor = promptInt(r, w, "RHEL/Rocky major version (8 or 9)", 9)
+	// OS + product version
+	a.WHPGMajor = promptInt(r, w, "WarehousePG major version (6 or 7)", 7)
+	if a.WHPGMajor == 6 {
+		a.OSMajor = promptInt(r, w, "RHEL/Rocky/Oracle Linux major version (7 or 8 for WHPG 6)", 7)
+	} else {
+		a.OSMajor = promptInt(r, w, "RHEL/Rocky/Oracle Linux major version (8 or 9 for WHPG 7)", 9)
+	}
 
 	// Filesystem
 	a.AllowRootEBS = promptYN(r, w, "Allow data dirs on root filesystem (test/dev only)", true)
@@ -260,9 +316,41 @@ func ask(r *bufio.Reader, w io.Writer) (*Answers, error) {
 
 	a.IncludeWEM = promptYN(r, w, "  Install WEM (Enterprise Manager + Observability Collector)", false)
 	if a.IncludeWEM {
-		fmt.Fprintln(w, "    NOTE: WEM requires existing Prometheus + Loki instances reachable from every host.")
-		a.WEMPrometheusURL = prompt(r, w, "    Prometheus query URL", "http://prometheus.example.com:9090")
-		a.WEMLokiURL = prompt(r, w, "    Loki query URL", "http://loki.example.com:3100")
+		a.IncludePrometheus = promptYN(r, w, "    Also install a Prometheus server (metrics backend, runs before collector/wem)", true)
+		if a.IncludePrometheus {
+			a.PrometheusInstallHost = prompt(r, w, "    Prometheus install host (blank = coordinator)", "")
+			a.PrometheusPort = promptInt(r, w, "    Prometheus listen port", 9090)
+		}
+		// Loki — the collector's deploy-observability tool REQUIRES a reachable
+		// Loki, so offer to install one too (mirrors Prometheus).
+		a.IncludeLoki = promptYN(r, w, "    Also install a Loki server (log backend, REQUIRED by the collector unless you have one)", true)
+		if a.IncludeLoki {
+			a.LokiInstallHost = prompt(r, w, "    Loki install host (blank = coordinator)", "")
+			a.LokiPort = promptInt(r, w, "    Loki listen port", 3100)
+		}
+		// Default the WEM query URLs at whatever we're installing; the deployer
+		// also auto-wires these if left blank.
+		promHost := a.PrometheusInstallHost
+		if promHost == "" {
+			promHost = a.Coordinator
+		}
+		lokiHost := a.LokiInstallHost
+		if lokiHost == "" {
+			lokiHost = a.Coordinator
+		}
+		defProm := "http://prometheus.example.com:9090"
+		if a.IncludePrometheus {
+			defProm = fmt.Sprintf("http://%s:%d", promHost, a.PrometheusPort)
+		}
+		defLoki := "http://loki.example.com:3100"
+		if a.IncludeLoki {
+			defLoki = fmt.Sprintf("http://%s:%d", lokiHost, a.LokiPort)
+		}
+		if !a.IncludePrometheus || !a.IncludeLoki {
+			fmt.Fprintln(w, "    NOTE: WEM requires Prometheus + Loki reachable from every host; anything not installed here must already exist.")
+		}
+		a.WEMPrometheusURL = prompt(r, w, "    Prometheus query URL", defProm)
+		a.WEMLokiURL = prompt(r, w, "    Loki query URL", defLoki)
 		fmt.Fprintln(w, "    NOTE: WHPG_USER_PASSWORD is read from .env at deploy time.")
 		fmt.Fprintln(w, "    NOTE: WEM admin password is auto-generated unless WEM_ADMIN_PASSWORD is set in .env.")
 	}
@@ -271,7 +359,7 @@ func ask(r *bufio.Reader, w io.Writer) (*Answers, error) {
 	// addons is left to the UI wizard (web form) and to manual editing
 	// of the generated YAML — exposing 3+ y/n prompts here would clutter
 	// the CLI flow without helping the typical user.
-	a.Addons = DefaultAddons()
+	a.Addons = DefaultAddonsFor(a.whpgMajor())
 
 	// CLI wizard defaults to online mode. Air-gapped setups have enough
 	// moving parts (mirror URL, GPG keys, basic auth, optional EPEL
@@ -355,7 +443,7 @@ func Render(a *Answers) string {
 	sb.WriteString("\n")
 
 	// ─── Cluster identity ────────────────────────────────────────────────
-	sb.WriteString(`version: "7.4.0"            # WarehousePG version expected on hosts` + "\n")
+	fmt.Fprintf(&sb, "version: %q            # WarehousePG version expected on hosts\n", a.versionString())
 	sb.WriteString("admin_user: gpadmin\n")
 	sb.WriteString(`admin_password: "admin"     # CHANGE before production` + "\n\n")
 
@@ -540,34 +628,34 @@ func Render(a *Answers) string {
 		sb.WriteString("extensions:\n")
 
 		if a.IncludeVector {
-			sb.WriteString(`  - name: vector
-    package: edb-whpg7-pgvector
+			fmt.Fprintf(&sb, `  - name: vector
+    package: %[1]s-pgvector
     databases: [gpadmin]
 
   - name: vchord
-    package: edb-whpg7-vectorchord
+    package: %[1]s-vectorchord
     databases: [gpadmin]
     requires_restart: true       # vchord needs shared_preload_libraries
 
   - name: pgaudit
-    package: edb-whpg7-pgaudit
+    package: %[1]s-pgaudit
     databases: [gpadmin]
     requires_restart: true
 
-`)
+`, a.pkgPrefix())
 		}
 		if a.IncludePGAA {
-			sb.WriteString(`  # pgaa = analytics accelerator. Installs pgaa AND pgfs in one go,
+			fmt.Fprintf(&sb, `  # pgaa = analytics accelerator. Installs pgaa AND pgfs in one go,
   # plus the seafowl systemd service that backs pgfs queries.
   - name: pgaa
-    package: edb-whpg7-pgaa
+    package: %s-pgaa
     databases: [gpadmin]
     requires_restart: true
     library_name: pgaa,pgfs       # both libraries on shared_preload_libraries
     cascade: true                 # CREATE EXTENSION ... CASCADE
     systemd_service: seafowl
 
-`)
+`, a.pkgPrefix())
 		}
 		if a.IncludePXF {
 			fmt.Fprintf(&sb, `  # PXF = parallel external table framework. Talks S3 / HDFS / JDBC.
@@ -575,7 +663,7 @@ func Render(a *Answers) string {
   # $PXF_BASE/servers/<name>/s3-site.xml and is selectable from SQL via
   # &SERVER=<name> in the LOCATION URL.
   - name: pxf
-    package: edb-whpg7-pxf
+    package: %[1]s-pxf
     databases: [gpadmin]
     java_package: java-17-openjdk-headless    # PXF 8 requires Java 17 or 21
     pxf_init: true
@@ -586,7 +674,7 @@ func Render(a *Answers) string {
         access_key: %q
         secret_key_env: PXF_S3_SECRET_KEY     # secret read from this env var
         path_style_access: true               # required for MinIO; false for AWS S3
-`, a.PXFMinIOEndpoint, a.PXFMinIOAccess)
+`, a.pkgPrefix(), a.PXFMinIOEndpoint, a.PXFMinIOAccess)
 		}
 
 		// User-supplied entries. Rendered last so they don't interleave
@@ -623,6 +711,58 @@ func Render(a *Answers) string {
 		sb.WriteString("  network_test: true\n")
 		sb.WriteString("  test_size_mb: 1024              # 1 GiB per host; quick check use 256\n")
 		sb.WriteString("  net_rounds: 1\n")
+	}
+
+	// ─── Prometheus ──────────────────────────────────────────────────────
+	if a.IncludePrometheus {
+		port := a.PrometheusPort
+		if port == 0 {
+			port = 9090
+		}
+		ver := a.PrometheusVersion
+		if ver == "" {
+			ver = "2.55.1"
+		}
+		sb.WriteString("\n# ─── Prometheus (installed before collector/wem) ───────────────────\n")
+		sb.WriteString("# Stands up a Prometheus server with the remote-write receiver enabled,\n")
+		sb.WriteString("# so the observability collector has a metrics backend and WEM has\n")
+		sb.WriteString("# something to query. For air-gapped hosts set tarball_path to a\n")
+		sb.WriteString("# pre-staged prometheus-<ver>.linux-<arch>.tar.gz on the install host.\n")
+		sb.WriteString("prometheus:\n")
+		sb.WriteString("  enabled: true\n")
+		fmt.Fprintf(&sb, "  version: %q\n", ver)
+		if a.PrometheusInstallHost != "" {
+			fmt.Fprintf(&sb, "  install_host: %q\n", a.PrometheusInstallHost)
+		} else {
+			sb.WriteString("  # install_host: <addr>   # default: coordinator\n")
+		}
+		fmt.Fprintf(&sb, "  listen_port: %d\n", port)
+		sb.WriteString("  retention_time: 15d\n")
+		sb.WriteString("  enable_remote_write_receiver: true\n")
+		sb.WriteString("  # tarball_path: /var/local/prometheus-2.55.1.linux-amd64.tar.gz  # air-gapped\n")
+	}
+
+	// ─── Loki ────────────────────────────────────────────────────────────
+	if a.IncludeLoki {
+		port := a.LokiPort
+		if port == 0 {
+			port = 3100
+		}
+		sb.WriteString("\n# ─── Loki (installed before collector/wem) ─────────────────────────\n")
+		sb.WriteString("# The collector's deploy-observability tool will NOT configure alloy\n")
+		sb.WriteString("# unless a Loki endpoint is reachable, so this stands one up. For\n")
+		sb.WriteString("# air-gapped hosts set zip_path to a pre-staged loki-linux-<arch>.zip.\n")
+		sb.WriteString("loki:\n")
+		sb.WriteString("  enabled: true\n")
+		sb.WriteString("  version: \"latest\"\n")
+		if a.LokiInstallHost != "" {
+			fmt.Fprintf(&sb, "  install_host: %q\n", a.LokiInstallHost)
+		} else {
+			sb.WriteString("  # install_host: <addr>   # default: coordinator\n")
+		}
+		fmt.Fprintf(&sb, "  listen_port: %d\n", port)
+		sb.WriteString("  data_dir: /var/lib/loki\n")
+		sb.WriteString("  # zip_path: /var/local/loki-linux-amd64.zip  # air-gapped\n")
 	}
 
 	// ─── WEM ─────────────────────────────────────────────────────────────

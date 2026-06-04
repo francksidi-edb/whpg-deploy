@@ -19,7 +19,6 @@ import (
 	"github.com/EnterpriseDB/whpg-deploy/internal/perftest"
 	"github.com/EnterpriseDB/whpg-deploy/internal/preflight"
 	"github.com/EnterpriseDB/whpg-deploy/internal/prometheus"
-	"github.com/EnterpriseDB/whpg-deploy/internal/resgroup"
 	"github.com/EnterpriseDB/whpg-deploy/internal/smoketest"
 	"github.com/EnterpriseDB/whpg-deploy/internal/ssh"
 	"github.com/EnterpriseDB/whpg-deploy/internal/sshkeys"
@@ -38,7 +37,6 @@ const (
 	StepDataDirs   StepID = "datadirs"
 	StepVerify     StepID = "verify"
 	StepInitDB     StepID = "initdb"
-	StepResGroup   StepID = "resgroup"
 	StepExtensions StepID = "extensions"
 	StepSmoke      StepID = "smoketest"
 	StepPerfTest   StepID = "perftest"
@@ -50,14 +48,13 @@ const (
 
 // AllSteps in execution order. Extensions run AFTER initdb (cluster must exist
 // for CREATE EXTENSION) but BEFORE smoketest (so health checks see them).
-// resgroup runs between initdb and extensions: it activates the cgroup-v2
-// resource manager, which any extension wanting per-resource-group quotas
-// will benefit from. Perftest runs after smoketest. Collector + WEM run LAST:
-// collector first (Prometheus + Loki need to be receiving data before WEM
-// can render any dashboards), WEM second.
+// Perftest runs after smoketest. Prometheus + Loki install the metrics and
+// log backends, in that order, BEFORE the collector — the collector's
+// deploy-observability tool requires both to be reachable before it will
+// configure alloy. Collector then WEM run LAST.
 var AllSteps = []StepID{
 	StepPreflight, StepOSPrep, StepInstall, StepSSHKeys,
-	StepDataDirs, StepVerify, StepInitDB, StepResGroup, StepExtensions, StepSmoke,
+	StepDataDirs, StepVerify, StepInitDB, StepExtensions, StepSmoke,
 	StepPerfTest, StepPrometheus, StepLoki, StepCollector, StepWEM,
 }
 
@@ -387,8 +384,6 @@ func (r *Runner) runOne(ctx context.Context, id StepID) error {
 		err = verify.Run(ctx, r.pool, r.cfg, logger)
 	case StepInitDB:
 		err = initdb.Run(ctx, r.pool, r.cfg, logger)
-	case StepResGroup:
-		err = resgroup.Run(ctx, r.pool, r.cfg, logger)
 	case StepExtensions:
 		err = extensions.Run(ctx, r.pool, r.cfg, logger)
 	case StepSmoke:

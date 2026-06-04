@@ -131,28 +131,6 @@ perftest:
   test_size_mb: 1024
   net_rounds: 1
 
-# Optional: install a Prometheus + Loki backend before the collector/wem
-# steps. Both are auto-enabled when wem.enabled is true and these blocks are
-# omitted (installed on the coordinator), and they auto-fill the matching
-# wem.*_url / *_endpoint values below when those are left blank. Set
-# enabled: false here (or fill the wem URLs) to point at an existing stack.
-prometheus:
-  enabled: true
-  version: "2.55.1"
-  # install_host: node1          # default: the coordinator
-  listen_port: 9090
-  retention_time: 15d
-  enable_remote_write_receiver: true
-  # tarball_path: /var/local/prometheus-2.55.1.linux-amd64.tar.gz   # air-gapped
-
-loki:
-  enabled: true
-  version: "latest"              # or pin e.g. "3.7.0"
-  # install_host: node1          # default: the coordinator
-  listen_port: 3100
-  data_dir: /var/lib/loki
-  # zip_path: /var/local/loki-linux-amd64.zip   # air-gapped
-
 # Optional: WarehousePG Enterprise Manager + Observability collector.
 # Set wem.enabled: false to skip the WEM step entirely.
 wem:

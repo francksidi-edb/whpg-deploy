@@ -8,6 +8,7 @@ import (
 
 	"github.com/EnterpriseDB/whpg-deploy/internal/config"
 	"github.com/EnterpriseDB/whpg-deploy/internal/logx"
+	"github.com/EnterpriseDB/whpg-deploy/internal/product"
 	"github.com/EnterpriseDB/whpg-deploy/internal/ssh"
 )
 
@@ -48,7 +49,7 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 		if err := installOnEveryHost(ctx, pool, c, log, pkgList); err != nil {
 			return err
 		}
-		if err := chownInstallTree(ctx, pool, log, c.AdminUser); err != nil {
+		if err := chownInstallTree(ctx, pool, c, log, c.AdminUser); err != nil {
 			return err
 		}
 	}
@@ -72,7 +73,7 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 		if err := installOnEveryHost(ctx, pool, c, log, ext.Package); err != nil {
 			return err
 		}
-		if err := chownInstallTree(ctx, pool, log, c.AdminUser); err != nil {
+		if err := chownInstallTree(ctx, pool, c, log, c.AdminUser); err != nil {
 			return err
 		}
 		// If the RPM ships a systemd service unit (e.g. seafowl for pgaa),
@@ -172,7 +173,7 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 			}
 			sql += ";"
 			cmd := fmt.Sprintf(
-				`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && psql -p %[2]d -d %[3]s -X -c %[4]q 2>&1'`,
+				`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && psql -p %[2]d -d %[3]s -X -c %[4]q 2>&1'`,
 				c.AdminUser, c.InitDB.CoordinatorPort, db, sql)
 			out, err := coord.MustRun(ctx, cmd)
 			for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
@@ -199,7 +200,7 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 					ext.InitFunction, db))
 				initSQL := fmt.Sprintf("SELECT %s();", ext.InitFunction)
 				initCmd := fmt.Sprintf(
-					`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && psql -p %[2]d -d %[3]s -X -c %[4]q 2>&1'`,
+					`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && psql -p %[2]d -d %[3]s -X -c %[4]q 2>&1'`,
 					c.AdminUser, c.InitDB.CoordinatorPort, db, initSQL)
 				out, err := coord.MustRun(ctx, initCmd)
 				for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
@@ -231,12 +232,13 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 // internet.
 func installOnEveryHost(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger, pkgs string) error {
 	repoScope := repoScopeFor(c)
-	log.Info(fmt.Sprintf("dnf install %s on every host", pkgs))
+	pm := product.PkgMgr(c)
+	log.Info(fmt.Sprintf("%s install %s on every host", pm, pkgs))
 	return pool.FanOut(ctx, 8, func(ctx context.Context, host string, cli *ssh.Client) error {
-		cmd := fmt.Sprintf("dnf -y %s install %s", repoScope, pkgs)
+		cmd := fmt.Sprintf("%s -y %s install %s", pm, repoScope, pkgs)
 		out, err := cli.MustRun(ctx, cmd)
 		if err != nil {
-			return fmt.Errorf("[%s] dnf install %s failed: %w", host, pkgs, err)
+			return fmt.Errorf("[%s] %s install %s failed: %w", host, pm, pkgs, err)
 		}
 		// Echo the last few non-empty lines (typically Installed: or Nothing to do.)
 		// so the per-host outcome is visible in the log.
@@ -269,16 +271,17 @@ func repoScopeFor(c *config.Cluster) string {
 	}
 }
 
-// chownInstallTree recursively chowns /usr/edb/whpg7 back to the admin user
-// on every host. RPM postinstall scripts run as root and can leave new files
-// (.so libraries, helper binaries) with root ownership. Without this fix-up,
-// segments may fail to load the new files as gpadmin.
-func chownInstallTree(ctx context.Context, pool *ssh.Pool, log logx.Logger, user string) error {
-	log.Info(fmt.Sprintf("re-chowning /usr/edb/whpg7 to %s on every host", user))
+// chownInstallTree recursively chowns the WHPG install tree back to the admin
+// user on every host. RPM postinstall scripts run as root and can leave new
+// files (.so libraries, helper binaries) with root ownership. Without this
+// fix-up, segments may fail to load the new files as gpadmin.
+func chownInstallTree(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger, user string) error {
+	home := product.Home(c)
+	log.Info(fmt.Sprintf("re-chowning %s to %s on every host", home, user))
 	return pool.FanOut(ctx, 8, func(ctx context.Context, host string, cli *ssh.Client) error {
-		cmd := fmt.Sprintf("chown -R %[1]s:%[1]s /usr/edb/whpg7", user)
+		cmd := fmt.Sprintf("chown -R %[1]s:%[1]s "+home, user)
 		if _, err := cli.MustRun(ctx, cmd); err != nil {
-			return fmt.Errorf("[%s] chown /usr/edb/whpg7: %w", host, user)
+			return fmt.Errorf("[%s] chown %s: %w", host, home, err)
 		}
 		return nil
 	})
@@ -306,7 +309,7 @@ func updatePreloadAndRestart(ctx context.Context, pool *ssh.Pool, c *config.Clus
 
 	// 1. Read current value.
 	getCmd := fmt.Sprintf(
-		`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && export COORDINATOR_DATA_DIRECTORY=%[2]s/gpseg-1 && gpconfig -s shared_preload_libraries 2>&1' || true`,
+		`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && export `+product.DataDirEnv(c)+`=%[2]s/gpseg-1 && gpconfig -s shared_preload_libraries 2>&1' || true`,
 		c.AdminUser, c.DataDirs.CoordinatorDir)
 	out, err := coord.MustRun(ctx, getCmd)
 	if err != nil {
@@ -334,7 +337,7 @@ func updatePreloadAndRestart(ctx context.Context, pool *ssh.Pool, c *config.Clus
 
 	// 2. Write new value. gpconfig -c writes to postgresql.conf on every segment.
 	setCmd := fmt.Sprintf(
-		`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && export COORDINATOR_DATA_DIRECTORY=%[2]s/gpseg-1 && gpconfig -c shared_preload_libraries -v '"'"'%[3]s'"'"' 2>&1'`,
+		`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && export `+product.DataDirEnv(c)+`=%[2]s/gpseg-1 && gpconfig -c shared_preload_libraries -v '"'"'%[3]s'"'"' 2>&1'`,
 		c.AdminUser, c.DataDirs.CoordinatorDir, strings.Join(merged, ","))
 	out, err = coord.MustRun(ctx, setCmd)
 	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
@@ -350,7 +353,7 @@ func updatePreloadAndRestart(ctx context.Context, pool *ssh.Pool, c *config.Clus
 	// stopping). This takes ~30s on a 2-node cluster.
 	log.Info("restarting cluster (gpstop -ar) — this takes ~30 seconds...")
 	restartCmd := fmt.Sprintf(
-		`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && export COORDINATOR_DATA_DIRECTORY=%[2]s/gpseg-1 && gpstop -ar 2>&1'`,
+		`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && export `+product.DataDirEnv(c)+`=%[2]s/gpseg-1 && gpstop -ar 2>&1'`,
 		c.AdminUser, c.DataDirs.CoordinatorDir)
 	out, err = coord.MustRun(ctx, restartCmd)
 	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
@@ -536,7 +539,7 @@ for f in "$home/.bashrc" "$home/.bash_profile"; do
   cat >> "$f" <<EOT
 # >>> whpg-deploy pxf >>>
 export PXF_BASE=%[2]s
-for _pxfdir in /usr/local/edb-whpg7-pxf /usr/local/warehouse-pg-7-pxf; do
+for _pxfdir in %[3]s; do
   if [ -x "\$_pxfdir/bin/pxf" ]; then
     export PATH="\$_pxfdir/bin:\$PATH"
     break
@@ -547,7 +550,7 @@ unset _pxfdir
 EOT
 done
 install -d -o %[1]s -g %[1]s -m 0755 %[2]s
-`, c.AdminUser, pxfBase)
+`, c.AdminUser, pxfBase, strings.Join(product.PXFDirs(c), " "))
 		if _, err := cli.MustRun(ctx, script); err != nil {
 			return fmt.Errorf("[%s] PXF_BASE setup: %w", host, err)
 		}
@@ -562,7 +565,7 @@ install -d -o %[1]s -g %[1]s -m 0755 %[2]s
 	// shell startup quirks. pxfBinPath() returns the first existing pxf bin
 	// directory, falling back to a literal path so the error message is clean
 	// if neither exists yet.
-	pxfPath := pxfBinPath()
+	pxfPath := pxfBinPath(c)
 	// Build a command prefix that sets up JAVA_HOME, PATH, and PXF_BASE inline
 	// rather than relying on gpadmin's shell rc files. This is robust against
 	// non-interactive SSH shells that don't source ~/.bashrc, and against the
@@ -754,8 +757,13 @@ func xmlEscape(s string) string {
 //
 // If a future RPM moves the binary again, add the new path here and to the
 // rc-file PATH update in initPXFCluster.
-func pxfBinPath() string {
-	return "/usr/local/edb-whpg7-pxf/bin:/usr/local/warehouse-pg-7-pxf/bin"
+func pxfBinPath(c *config.Cluster) string {
+	dirs := product.PXFDirs(c)
+	bins := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		bins = append(bins, d+"/bin")
+	}
+	return strings.Join(bins, ":")
 }
 
 // runAndStream runs a command on the given client and streams every output
@@ -867,7 +875,7 @@ func createDatabaseFromCoord(ctx context.Context, pool *ssh.Pool, c *config.Clus
 	// We can't use raw `IF NOT EXISTS` because Greenplum 7 parses it but
 	// some older variants don't, so we test first then create.
 	checkCmd := fmt.Sprintf(
-		`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && psql -p %[2]d -d postgres -tAX -c "SELECT 1 FROM pg_database WHERE datname='\''%[3]s'\''" 2>&1'`,
+		`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && psql -p %[2]d -d postgres -tAX -c "SELECT 1 FROM pg_database WHERE datname='\''%[3]s'\''" 2>&1'`,
 		c.AdminUser, c.InitDB.CoordinatorPort, dbName)
 	out, err := coord.MustRun(ctx, checkCmd)
 	if err != nil {
@@ -880,7 +888,7 @@ func createDatabaseFromCoord(ctx context.Context, pool *ssh.Pool, c *config.Clus
 
 	// Doesn't exist. Create it with the dedicated `createdb` utility.
 	cmd := fmt.Sprintf(
-		`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && createdb -p %[2]d %[3]s 2>&1'`,
+		`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && createdb -p %[2]d %[3]s 2>&1'`,
 		c.AdminUser, c.InitDB.CoordinatorPort, dbName)
 	out, err = coord.MustRun(ctx, cmd)
 	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
@@ -940,11 +948,11 @@ func resolveLibraryName(ctx context.Context, pool *ssh.Pool, c *config.Cluster, 
 
 	// Check whether the requested .so file exists.
 	checkCmd := fmt.Sprintf(
-		`test -f /usr/edb/whpg7/lib/postgresql/%s.so && echo OK || echo MISSING`,
+		`test -f `+product.Home(c)+`/lib/postgresql/%s.so && echo OK || echo MISSING`,
 		shellQuoteFilename(lib))
 	out, err := coord.MustRun(ctx, checkCmd)
 	if err == nil && strings.TrimSpace(out) == "OK" {
-		log.Info(fmt.Sprintf("✓ %s.so found in /usr/edb/whpg7/lib/postgresql/", lib))
+		log.Info(fmt.Sprintf("✓ %s.so found in "+product.Home(c)+"/lib/postgresql/", lib))
 		return lib, nil
 	}
 
@@ -952,7 +960,7 @@ func resolveLibraryName(ctx context.Context, pool *ssh.Pool, c *config.Cluster, 
 	log.Warn(fmt.Sprintf("⚠ %s.so NOT found on coordinator — trying to auto-correct from %s.control",
 		lib, baseName))
 	controlCmd := fmt.Sprintf(
-		`grep -E '^[[:space:]]*default_version[[:space:]]*=' /usr/edb/whpg7/share/postgresql/extension/%s.control 2>/dev/null | head -1`,
+		`grep -E '^[[:space:]]*default_version[[:space:]]*=' `+product.Home(c)+`/share/postgresql/extension/%s.control 2>/dev/null | head -1`,
 		shellQuoteFilename(baseName))
 	out, err = coord.MustRun(ctx, controlCmd)
 	if err != nil || strings.TrimSpace(out) == "" {
@@ -972,11 +980,11 @@ func resolveLibraryName(ctx context.Context, pool *ssh.Pool, c *config.Cluster, 
 
 	// Verify the corrected version's .so exists.
 	checkCmd2 := fmt.Sprintf(
-		`test -f /usr/edb/whpg7/lib/postgresql/%s.so && echo OK || echo MISSING`,
+		`test -f `+product.Home(c)+`/lib/postgresql/%s.so && echo OK || echo MISSING`,
 		shellQuoteFilename(corrected))
 	out, err = coord.MustRun(ctx, checkCmd2)
 	if err != nil || strings.TrimSpace(out) != "OK" {
-		return "", fmt.Errorf("auto-correction failed: %s.so also missing (suggested by %s.control). Check 'ls /usr/edb/whpg7/lib/postgresql/' for the right version",
+		return "", fmt.Errorf("auto-correction failed: %s.so also missing (suggested by %s.control). Check 'ls "+product.Home(c)+"/lib/postgresql/' for the right version",
 			corrected, baseName)
 	}
 

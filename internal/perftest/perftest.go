@@ -24,6 +24,7 @@ import (
 
 	"github.com/EnterpriseDB/whpg-deploy/internal/config"
 	"github.com/EnterpriseDB/whpg-deploy/internal/logx"
+	"github.com/EnterpriseDB/whpg-deploy/internal/product"
 	"github.com/EnterpriseDB/whpg-deploy/internal/ssh"
 )
 
@@ -82,7 +83,7 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 	if cfg.DiskTest {
 		log.Info(fmt.Sprintf("─── gpcheckperf disk test (size=%d MB on %s) ───────────────", sizeMB, dataDir))
 		cmd := fmt.Sprintf(
-			`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && `+
+			`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && `+
 				`gpcheckperf -f %[2]s -d %[3]s -r ds -S %[4]dM 2>&1'`,
 			c.AdminUser, hostFile, dataDir, sizeMB)
 		if err := streamCmd(ctx, coord, cmd, log); err != nil {
@@ -97,7 +98,7 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 		} else {
 			log.Info(fmt.Sprintf("─── gpcheckperf network test (rounds=%d) ───────────────", rounds))
 			cmd := fmt.Sprintf(
-				`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && `+
+				`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && `+
 					`gpcheckperf -f %[2]s -r N -d %[3]s 2>&1'`,
 				c.AdminUser, hostFile, dataDir)
 			if err := streamCmd(ctx, coord, cmd, log); err != nil {

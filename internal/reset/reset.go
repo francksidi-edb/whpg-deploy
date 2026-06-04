@@ -40,6 +40,7 @@ import (
 
 	"github.com/EnterpriseDB/whpg-deploy/internal/config"
 	"github.com/EnterpriseDB/whpg-deploy/internal/logx"
+	"github.com/EnterpriseDB/whpg-deploy/internal/product"
 	"github.com/EnterpriseDB/whpg-deploy/internal/ssh"
 )
 
@@ -59,10 +60,10 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 	log.Info("─── 1/8 gpstop -af (graceful) ─────────")
 	gpstop := fmt.Sprintf(
 		`su - %[1]s -c '`+
-			`source /usr/edb/whpg7/greenplum_path.sh 2>/dev/null; `+
-			`export COORDINATOR_DATA_DIRECTORY=%[2]s/gpseg-1; `+
-			`export MASTER_DATA_DIRECTORY=$COORDINATOR_DATA_DIRECTORY; `+
-			`if [ -d "$COORDINATOR_DATA_DIRECTORY" ] && command -v gpstop >/dev/null 2>&1; then `+
+			`source `+product.Home(c)+`/greenplum_path.sh 2>/dev/null; `+
+			`export `+product.DataDirEnv(c)+`=%[2]s/gpseg-1; `+
+			`export MASTER_DATA_DIRECTORY=$`+product.DataDirEnv(c)+`; `+
+			`if [ -d "$`+product.DataDirEnv(c)+`" ] && command -v gpstop >/dev/null 2>&1; then `+
 			`  gpstop -af 2>&1 | tail -20 || true; `+
 			`else `+
 			`  echo "(no coordinator dir or gpstop unavailable - skipping)"; `+
@@ -105,11 +106,11 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 	log.Info("─── 3/8 gpdeletesystem -df ────────────")
 	delCmd := fmt.Sprintf(
 		`su - %[1]s -c '`+
-			`source /usr/edb/whpg7/greenplum_path.sh 2>/dev/null; `+
-			`export COORDINATOR_DATA_DIRECTORY=%[2]s/gpseg-1; `+
-			`export MASTER_DATA_DIRECTORY=$COORDINATOR_DATA_DIRECTORY; `+
-			`if [ -d "$COORDINATOR_DATA_DIRECTORY" ]; then `+
-			`  gpdeletesystem -d "$COORDINATOR_DATA_DIRECTORY" -f 2>&1 | tail -25; `+
+			`source `+product.Home(c)+`/greenplum_path.sh 2>/dev/null; `+
+			`export `+product.DataDirEnv(c)+`=%[2]s/gpseg-1; `+
+			`export MASTER_DATA_DIRECTORY=$`+product.DataDirEnv(c)+`; `+
+			`if [ -d "$`+product.DataDirEnv(c)+`" ]; then `+
+			`  gpdeletesystem -d "$`+product.DataDirEnv(c)+`" -f 2>&1 | tail -25; `+
 			`else `+
 			`  echo "no coordinator data dir - skipping gpdeletesystem"; `+
 			`fi'`,
@@ -204,7 +205,7 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 			`for f in /home/%[1]s/.bashrc /home/%[1]s/.bash_profile; do `+
 				`  if [ -f "$f" ]; then `+
 				`    sed -i '/# >>> whpg-deploy/,/# <<< whpg-deploy/d' "$f"; `+
-				`    sed -i '/^export JAVA_HOME=/d; /^export PXF_BASE=/d; /^export COORDINATOR_DATA_DIRECTORY=/d; /^export MASTER_DATA_DIRECTORY=/d; /^export PGHOST=/d' "$f"; `+
+				`    sed -i '/^export JAVA_HOME=/d; /^export PXF_BASE=/d; /^export `+product.DataDirEnv(c)+`=/d; /^export MASTER_DATA_DIRECTORY=/d; /^export PGHOST=/d' "$f"; `+
 				`  fi; `+
 				`done; `+
 				`rm -rf /home/%[1]s/gpAdminLogs/* 2>/dev/null; `+

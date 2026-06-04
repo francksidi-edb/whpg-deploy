@@ -25,9 +25,9 @@ import (
 	"github.com/EnterpriseDB/whpg-deploy/internal/osprep"
 	"github.com/EnterpriseDB/whpg-deploy/internal/perftest"
 	"github.com/EnterpriseDB/whpg-deploy/internal/preflight"
+	"github.com/EnterpriseDB/whpg-deploy/internal/product"
 	"github.com/EnterpriseDB/whpg-deploy/internal/prometheus"
 	"github.com/EnterpriseDB/whpg-deploy/internal/reset"
-	"github.com/EnterpriseDB/whpg-deploy/internal/resgroup"
 	"github.com/EnterpriseDB/whpg-deploy/internal/smoketest"
 	"github.com/EnterpriseDB/whpg-deploy/internal/ssh"
 	"github.com/EnterpriseDB/whpg-deploy/internal/sshkeys"
@@ -92,7 +92,6 @@ func main() {
 		cmdDataDirs(),
 		cmdVerify(),
 		cmdInitDB(),
-		cmdResGroup(),
 		cmdExtensions(),
 		cmdSmokeTest(),
 		cmdPerfTest(),
@@ -190,7 +189,7 @@ func cmdOSPrep() *cobra.Command {
 func cmdInstall() *cobra.Command {
 	return &cobra.Command{
 		Use:   "install",
-		Short: "OS prep + install warehouse-pg-7 from the EDB repo (= osprep + install combined)",
+		Short: "OS prep + install the WarehousePG server packages from the EDB repo (= osprep + install combined)",
 		RunE: withCtx(func(ctx context.Context) error {
 			c, pool, err := loadAndConnect(ctx)
 			if err != nil {
@@ -285,24 +284,33 @@ func cmdInitDB() *cobra.Command {
 	}
 }
 
-// cmdResGroup activates whpg's cgroup-v2 resource manager. Runs after
-// initdb (cluster must exist for gpconfig). Requires the kernel-level
-// cgroup setup from osprep (os.enable_cgroup_v2: true) — otherwise it's
-// a no-op with a clear log message.
-func cmdResGroup() *cobra.Command {
+// cmdLoki installs + runs a Grafana Loki server (the log backend). Runs
+// after prometheus and before collector, because the collector's
+// deploy-observability tool refuses to configure alloy unless Loki is
+// reachable. Skips silently if the loki block is disabled.
+func cmdLoki() *cobra.Command {
 	return &cobra.Command{
-		Use:   "resgroup",
-		Short: "Configure gp_resource_manager = group-v2 (cgroup v2 resource manager) and reload via gpstop -u",
+		Use:   "loki",
+		Short: "Install + run a Grafana Loki server (before collector/wem) as the log backend",
+		Long: `Installs and starts a Grafana Loki server (monolithic mode) on one cluster
+host (default: the coordinator), so the observability collector has a log
+backend to ship to.
+
+Runs before the collector and wem steps. The EDB deploy-observability tool
+hard-requires a reachable Loki before it will configure alloy, so this step
+prevents the collector from failing with a missing config. Requires the loki
+block in cluster.yaml with enabled: true (auto-enabled when wem.enabled is
+true and no loki block is supplied). Skips silently if disabled.`,
 		RunE: withCtx(func(ctx context.Context) error {
 			c, pool, err := loadAndConnect(ctx)
 			if err != nil {
 				return err
 			}
 			defer pool.Close()
-			if err := resgroup.Run(ctx, pool, c, stderrLogger{}); err != nil {
+			if err := loki.Run(ctx, pool, c, stderrLogger{}); err != nil {
 				return err
 			}
-			log.Println("resgroup OK — gp_resource_manager set to group-v2")
+			log.Println("loki OK")
 			return nil
 		}),
 	}
@@ -391,34 +399,6 @@ no prometheus block is supplied). Skips silently if disabled.`,
 	}
 }
 
-func cmdLoki() *cobra.Command {
-	return &cobra.Command{
-		Use:   "loki",
-		Short: "Install + run a Grafana Loki server (before collector/wem) as the log backend",
-		Long: `Installs and starts a Grafana Loki server (monolithic mode) on one cluster
-host (default: the coordinator), so the observability collector has a log
-backend to ship to.
-
-Runs before the collector and wem steps. The EDB deploy-observability tool
-hard-requires a reachable Loki before it will configure alloy, so this step
-prevents the collector from failing with a missing config. Requires the loki
-block in cluster.yaml with enabled: true (auto-enabled when wem.enabled is
-true and no loki block is supplied). Skips silently if disabled.`,
-		RunE: withCtx(func(ctx context.Context) error {
-			c, pool, err := loadAndConnect(ctx)
-			if err != nil {
-				return err
-			}
-			defer pool.Close()
-			if err := loki.Run(ctx, pool, c, stderrLogger{}); err != nil {
-				return err
-			}
-			log.Println("loki OK")
-			return nil
-		}),
-	}
-}
-
 func cmdCollector() *cobra.Command {
 	return &cobra.Command{
 		Use:   "collector",
@@ -490,19 +470,21 @@ func allSteps(ctx context.Context, c *config.Cluster, pool *ssh.Pool, lg logx.Lo
 		{"datadirs", func() error { return datadirs.Run(ctx, pool, c, lg) }},
 		{"verify", func() error { return verify.Run(ctx, pool, c, lg) }},
 		{"initdb", func() error { return initdb.Run(ctx, pool, c, lg) }},
-		{"resgroup", func() error { return resgroup.Run(ctx, pool, c, lg) }},
 		{"extensions", func() error { return extensions.Run(ctx, pool, c, lg) }},
 		{"smoketest", func() error { return smoketest.Run(ctx, pool, c, lg) }},
 		{"perftest", func() error { return perftest.Run(ctx, pool, c, lg) }},
+		// prometheus installs a metrics backend BEFORE the collector starts
+		// remote-writing and before WEM queries it. Gated by
+		// c.Prometheus.Enabled inside Run(); listed unconditionally so
+		// `from prometheus` works after toggling it on.
+		{"prometheus", func() error { return prometheus.Run(ctx, pool, c, lg) }},
+		// loki installs the log backend BEFORE the collector. The EDB
+		// deploy-observability tool hard-requires a reachable Loki, so this
+		// must run before collector. Gated by c.Loki.Enabled inside Run().
+		{"loki", func() error { return loki.Run(ctx, pool, c, lg) }},
 		// collector + wem are gated by c.WEM.Enabled inside their Run() —
 		// listed here unconditionally so `from collector` works even on
 		// configs where wem is initially disabled and gets toggled on later.
-		// prometheus + loki install the metrics + log backends BEFORE the
-		// collector. The collector's deploy-observability tool requires both
-		// to be reachable before it will configure alloy. Gated by
-		// c.Prometheus.Enabled / c.Loki.Enabled inside their Run().
-		{"prometheus", func() error { return prometheus.Run(ctx, pool, c, lg) }},
-		{"loki", func() error { return loki.Run(ctx, pool, c, lg) }},
 		{"collector", func() error { return collector.Run(ctx, pool, c, lg) }},
 		{"wem", func() error { return wem.Run(ctx, pool, c, lg) }},
 	}
@@ -615,7 +597,7 @@ The default database is the one set in initdb.db_name. Override with -d.`,
 				"-p", fmt.Sprintf("%d", c.SSH.Port),
 				fmt.Sprintf("%s@%s", c.SSH.User, coordHost),
 				fmt.Sprintf(
-					`sudo su - %s -c 'source /usr/edb/whpg7/greenplum_path.sh && psql -p %d -d %s'`,
+					`sudo su - %s -c 'source `+product.PathSh(c)+` && psql -p %d -d %s'`,
 					c.AdminUser, c.InitDB.CoordinatorPort, dbName),
 			}
 			fmt.Fprintf(os.Stderr, "Connecting to %s as %s, then su - %s, then psql -d %s ...\n",

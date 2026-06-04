@@ -44,7 +44,7 @@ func checkOS(ctx context.Context, host string, c *ssh.Client) error {
 		strings.Contains(idLike, "ol") || // Oracle
 		strings.Contains(idLike, "centos")
 	if !supported {
-		return fmt.Errorf("[%s] unsupported OS, WHPG 7 requires RHEL/Rocky/Oracle Linux 8.7+ or 9.x", host)
+		return fmt.Errorf("[%s] unsupported OS — WHPG 6 needs RHEL/Rocky/Oracle Linux 7.x or 8.x; WHPG 7 needs 8.7+ or 9.x", host)
 	}
 	// Extract VERSION_ID
 	var versionID string
@@ -54,8 +54,8 @@ func checkOS(ctx context.Context, host string, c *ssh.Client) error {
 			break
 		}
 	}
-	if !strings.HasPrefix(versionID, "8.") && !strings.HasPrefix(versionID, "9.") {
-		return fmt.Errorf("[%s] OS version %q not supported (need 8.7+ or 9.x)", host, versionID)
+	if !strings.HasPrefix(versionID, "7.") && !strings.HasPrefix(versionID, "8.") && !strings.HasPrefix(versionID, "9.") {
+		return fmt.Errorf("[%s] OS version %q not supported (need 7.x for WHPG 6, or 8.7+/9.x)", host, versionID)
 	}
 	// On 8.x, refuse 8.5 and 8.6 (XFS deadlock per RHEL KB 6984334).
 	if strings.HasPrefix(versionID, "8.") {

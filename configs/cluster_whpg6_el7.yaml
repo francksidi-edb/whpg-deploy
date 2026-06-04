@@ -1,0 +1,130 @@
+# whpg-deploy cluster configuration — WarehousePG 6 on RHEL/Oracle Linux 7.9
+#
+# This is the EL7 counterpart to the WHPG-7-on-EL9 examples. The deployer
+# derives all version- and OS-specific behavior from the two fields
+# `version` and `edb.os_major`:
+#
+#   - version: "6.x"   -> WarehousePG major 6  -> /usr/edb/whpg6,
+#                         packages warehouse-pg-6 + warehouse-pg-clients,
+#                         addon/extension RPM prefix edb-whpg6-*,
+#                         FlowServer package whpg6-flow-server
+#   - edb.os_major: 7  -> RHEL/Oracle Linux 7.9 -> package manager `yum`
+#                         (not dnf), EPEL 7, and the cgroup-v1 resource
+#                         group model (cgroup v2 does not exist on EL7).
+#
+# EDB publishes WarehousePG 6 for RHEL/CentOS 7 and 8 only (NOT 9). The
+# deployer enforces that: WHPG 6 + os_major 9 is rejected at validate time.
+#
+# Required env vars (set in .env or your shell):
+#   EDB_SUBSCRIPTION_TOKEN  authenticates to EDB private yum repos
+#   WHPG_USER_PASSWORD      superuser password used by the WEM collector + portal
+#   WEM_ADMIN_PASSWORD      (optional) WEM portal admin login; auto-generated if unset
+#
+# Run:
+#   ./whpg-deploy validate
+#   ./whpg-deploy --config configs/cluster_whpg6_el7.yaml preflight
+#   ./whpg-deploy --config configs/cluster_whpg6_el7.yaml all
+
+version: "6.27.0"            # WarehousePG 6.x expected on hosts
+admin_user: gpadmin
+admin_password: "admin"      # CHANGE before production
+
+coordinator:
+  hostname: node1
+  address: node1
+standby:
+  hostname: node2
+  address: node2
+segments:
+  - hostname: node2
+    address: node2
+  - hostname: node3
+    address: node3
+
+ssh:
+  user: root
+  private_key_path: /root/.ssh/whpg_bootstrap
+  port: 22
+
+edb:
+  source: online
+  subscription_token: ""     # or export EDB_SUBSCRIPTION_TOKEN
+  os_major: 7                # RHEL / Oracle Linux 7.9  -> yum
+  # whpg_major: 6            # optional; otherwise derived from `version`
+  # install_home: /usr/edb/whpg6          # optional override
+  # server_package: warehouse-pg-6        # optional override
+  # clients_package: warehouse-pg-clients # optional override (EDB's documented name)
+
+os:
+  disable_selinux: true
+  disable_firewalld: true
+  apply_sysctl: true
+  apply_limits: true
+  configure_etc_hosts: true
+  # cgroup v2 is unavailable on the EL7 kernel — keep this false on WHPG 6 / EL7.
+  # The resgroup step is a no-op while this is false (WHPG 6 uses cgroup-v1
+  # resource groups, set up out of band if you need them).
+  enable_cgroup_v2: false
+
+data_dirs:
+  coordinator_dir: /data/coordinator
+  segment_dirs:
+    - /data/primary
+
+initdb:
+  db_name: gpadmin
+  enable_mirroring: true
+  primary_port_base: 6000
+  mirror_port_base: 7000
+  coordinator_port: 5432
+  encoding: UNICODE
+
+# Addon RPMs installed on every host. Note the EL7/WHPG6 names.
+addon_packages:
+  - whpg-backup
+  - whpg6-flow-server
+  - edb-whpg-copy
+
+# ─── Prometheus (installed BEFORE collector + wem) ───────────────────
+# Stands up a Prometheus server with the remote-write receiver enabled, so
+# the observability collector has a metrics backend and WEM has something to
+# query. For air-gapped EL7 hosts, set tarball_path to a pre-staged
+# prometheus-<ver>.linux-amd64.tar.gz already copied onto the install host.
+prometheus:
+  enabled: true
+  version: "2.55.1"
+  # install_host: node1        # default: coordinator
+  listen_port: 9090
+  scrape_interval: 15s
+  retention_time: 15d
+  data_dir: /var/lib/prometheus
+  enable_remote_write_receiver: true
+  open_firewall_port: false
+  # tarball_path: /var/local/prometheus-2.55.1.linux-amd64.tar.gz   # air-gapped
+
+# ─── Loki (installed BEFORE collector + wem) ─────────────────────────
+# REQUIRED by the collector: its deploy-observability tool refuses to write
+# the alloy config unless a Loki endpoint is reachable, so a missing Loki
+# breaks metrics too, not just logs. Installs a single-binary Loki on poste1.
+loki:
+  enabled: true
+  version: "latest"            # or pin e.g. "3.7.0"
+  # install_host: poste1        # default: the coordinator
+  listen_port: 3100
+  data_dir: /var/lib/loki
+  open_firewall_port: false
+  # zip_path: /var/local/loki-linux-amd64.zip   # air-gapped only
+
+# ─── WEM (Enterprise Manager + Observability Collector) ──────────────
+# prometheus_url / prometheus_remote_write_url are auto-filled to the
+# Prometheus/Loki installed above when left blank. (Both are auto-installed
+# by the prometheus + loki steps; point these at an external stack instead
+# by setting loki.enabled/prometheus.enabled: false and filling these URLs.)
+wem:
+  enabled: true
+  port: 8080
+  prometheus_url: ""                                     # auto -> http://<coordinator>:9090
+  prometheus_remote_write_url: ""                        # auto -> .../api/v1/write
+  loki_url: ""                                           # auto -> http://<coordinator>:3100
+  loki_endpoint: ""                                      # auto -> .../loki/api/v1/push
+  insecure_cookies: true

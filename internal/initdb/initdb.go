@@ -7,6 +7,7 @@ import (
 
 	"github.com/EnterpriseDB/whpg-deploy/internal/config"
 	"github.com/EnterpriseDB/whpg-deploy/internal/logx"
+	"github.com/EnterpriseDB/whpg-deploy/internal/product"
 	"github.com/EnterpriseDB/whpg-deploy/internal/ssh"
 )
 
@@ -82,15 +83,15 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 	// without the env. Writing to both is the only reliable way.
 	bashrcBlock := fmt.Sprintf(
 		`# >>> whpg-deploy >>>
-source /usr/edb/whpg7/greenplum_path.sh
-source /usr/edb/whpg7/greenplum_clients_path.sh
-export COORDINATOR_DATA_DIRECTORY=%s/gpseg-1
-export PGPORT=%d
-export PGUSER=%s
-export PGDATABASE=%s
-# Auto-detect PXF install (RPM may be edb-whpg7-pxf or warehouse-pg-7-pxf);
+source %[1]s/greenplum_path.sh
+source %[1]s/greenplum_clients_path.sh
+export %[9]s=%[2]s/gpseg-1
+export PGPORT=%[3]d
+export PGUSER=%[4]s
+export PGDATABASE=%[5]s
+# Auto-detect PXF install (RPM may be %[6]s-pxf or warehouse-pg-%[7]d-pxf);
 # the script is harmless if PXF isn't installed yet.
-for _pxfdir in /usr/local/edb-whpg7-pxf /usr/local/warehouse-pg-7-pxf; do
+for _pxfdir in %[8]s; do
   if [ -x "$_pxfdir/bin/pxf" ]; then
     export PATH="$_pxfdir/bin:$PATH"
     export PXF_BASE=/usr/local/pxf-base
@@ -103,11 +104,12 @@ unset _pxfdir
 # RHEL/Rocky. We resolve from $(which java) → strip trailing /bin/java.
 if command -v java >/dev/null 2>&1; then
   _javabin=$(readlink -f "$(command -v java)" 2>/dev/null)
-  [ -n "$_javabin" ] && export JAVA_HOME="${_javabin%/bin/java}"
+  [ -n "$_javabin" ] && export JAVA_HOME="${_javabin%%/bin/java}"
   unset _javabin
 fi
 # <<< whpg-deploy <<<`,
-		c.DataDirs.CoordinatorDir, c.InitDB.CoordinatorPort, c.AdminUser, c.InitDB.DBName)
+		product.Home(c), c.DataDirs.CoordinatorDir, c.InitDB.CoordinatorPort, c.AdminUser, c.InitDB.DBName,
+		product.PkgPrefix(c), product.Major(c), strings.Join(product.PXFDirs(c), " "), product.DataDirEnv(c))
 
 	// If force_reinit is set, wipe any existing cluster BEFORE writing the env
 	// block. The teardown strips the # >>> whpg-deploy >>> block from gpadmin's
@@ -154,6 +156,22 @@ fi
 	}
 	log.Info("✓ whpg-deploy env block installed in ~gpadmin/.bashrc and ~gpadmin/.bash_profile")
 
+	// Idempotency guard: if a cluster is already initialized at the coordinator
+	// data directory and the operator hasn't asked for a wipe (force_reinit),
+	// skip gpinitsystem. gpinitsystem refuses to run against populated data dirs
+	// and exits >=2, so without this guard a re-run of the initdb step against a
+	// healthy, already-created cluster would fail. Note the env block above was
+	// (re)written first, so a re-run also repairs gpadmin's shell env (e.g. an
+	// older MASTER/COORDINATOR_DATA_DIRECTORY mismatch) without touching the data.
+	if !c.InitDB.ForceReinit {
+		probe := fmt.Sprintf(`test -d %s/gpseg-1 && echo __WHPG_EXISTS__ || true`, c.DataDirs.CoordinatorDir)
+		if probeOut, _ := coord.MustRun(ctx, probe); strings.Contains(probeOut, "__WHPG_EXISTS__") {
+			log.Info(fmt.Sprintf("coordinator data directory %s/gpseg-1 already exists — cluster is already initialized; skipping gpinitsystem.", c.DataDirs.CoordinatorDir))
+			log.Info("(set initdb.force_reinit: true to tear down and re-create from scratch)")
+			return nil
+		}
+	}
+
 	// gpinitsystem flags:
 	//   -a       run non-interactively (no y/n prompt; -a alone is sufficient)
 	//   -c FILE  config file
@@ -174,10 +192,15 @@ fi
 
 	// Run gpinitsystem as gpadmin login shell — the exact equivalent of:
 	//   sudo su - gpadmin
-	//   source /usr/edb/whpg7/greenplum_path.sh
+	//   source <home>/greenplum_path.sh
 	//   gpinitsystem -a -c /home/gpadmin/gpinitsystem_config
+	//
+	// gpinitsystem's exit codes: 0 = clean, 1 = created WITH non-fatal warnings
+	// (its SCAN_LOG step flags any WARN lines in the log — often just leftovers
+	// from an earlier run the same day), 2 = real failure. We must treat exit 1
+	// as success: the instance IS created. Only exit >=2 is a genuine failure.
 	cmd := fmt.Sprintf(
-		`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && gpinitsystem %s 2>&1'`,
+		`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && { gpinitsystem %s 2>&1; rc=$?; [ "$rc" -le 1 ] && exit 0 || exit "$rc"; }'`,
 		c.AdminUser, strings.Join(flags, " "))
 
 	log.Info(fmt.Sprintf("running (as gpadmin login shell): gpinitsystem %s", strings.Join(flags, " ")))
@@ -191,12 +214,20 @@ fi
 		log.Info(line)
 	}
 	if err != nil {
-		// On failure, dump the most recent gpinitsystem log file to make diagnosis
-		// possible without ssh'ing in. The log lives in ~gpadmin/gpAdminLogs/.
+		// On failure (exit >=2), dump the most recent gpinitsystem log file to
+		// make diagnosis possible without ssh'ing in. Lives in ~gpadmin/gpAdminLogs/.
 		log.Error(fmt.Sprintf("gpinitsystem failed: %v", err))
 		dumpAdminLog(ctx, coord, c.AdminUser, log)
 		return fmt.Errorf("gpinitsystem failed: %w", err)
 	}
+
+	// gpinitsystem exited 0 or 1. If its log-scanner flagged warnings (exit 1),
+	// say so plainly so the green result isn't mistaken for a problem — the
+	// instance was created either way.
+	if strings.Contains(out, "warnings or errors") || strings.Contains(out, "[WARN]") {
+		log.Info("note: gpinitsystem reported non-fatal warnings (exit 1) — typically log-scan artifacts from an earlier attempt the same day. The instance was created successfully; review ~gpadmin/gpAdminLogs if you want the detail.")
+	}
+	log.Info("✓ gpinitsystem completed — Greenplum/WHPG instance created")
 
 	// Post-run summary. gpinitsystem prints two reminders at the end of a successful
 	// run ("source greenplum_path.sh", "export COORDINATOR_DATA_DIRECTORY=..."). The
@@ -237,8 +268,8 @@ exit 1
 	log.Info("─── ✓ cluster initialized successfully ──────────────────────")
 	log.Info("│")
 	log.Info("│  gpinitsystem normally reminds you to:")
-	log.Info("│    1. source /usr/edb/whpg7/greenplum_path.sh")
-	log.Info(fmt.Sprintf("│    2. export COORDINATOR_DATA_DIRECTORY=%s/gpseg-1", c.DataDirs.CoordinatorDir))
+	log.Info("│    1. source " + product.Home(c) + "/greenplum_path.sh")
+	log.Info(fmt.Sprintf("│    2. export "+product.DataDirEnv(c)+"=%s/gpseg-1", c.DataDirs.CoordinatorDir))
 	log.Info("│")
 	log.Info("│  Both are already configured for the gpadmin user via")
 	log.Info("│  ~gpadmin/.bashrc + ~gpadmin/.bash_profile. Current block:")
@@ -305,7 +336,7 @@ func wipeExistingCluster(ctx context.Context, pool *ssh.Pool, c *config.Cluster,
 	// Step 1: gentle gpstop. Ignore errors — there may be no running cluster.
 	log.Info("attempting graceful gpstop -a -M immediate (ignoring errors)")
 	gpstop := fmt.Sprintf(
-		`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && export COORDINATOR_DATA_DIRECTORY=%[2]s/gpseg-1 && gpstop -a -M immediate 2>&1' || true`,
+		`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && export `+product.DataDirEnv(c)+`=%[2]s/gpseg-1 && gpstop -a -M immediate 2>&1' || true`,
 		c.AdminUser, c.DataDirs.CoordinatorDir)
 	if out, _ := coord.MustRun(ctx, gpstop); strings.TrimSpace(out) != "" {
 		for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
@@ -395,10 +426,10 @@ func wipeExistingCluster(ctx context.Context, pool *ssh.Pool, c *config.Cluster,
 	return nil
 }
 
-// buildInitConfig produces a WHPG 7 gpinitsystem_config file. WHPG 7 renamed
-// MASTER_* keys to COORDINATOR_*. We use the new names exclusively; the legacy
-// names may still be tolerated by gpinitsystem but the documented format is
-// COORDINATOR_HOSTNAME / COORDINATOR_DIRECTORY / COORDINATOR_PORT.
+// buildInitConfig produces a gpinitsystem_config file. WHPG 7 renamed the
+// MASTER_* keys to COORDINATOR_*; WHPG 6 (Greenplum 6) predates that and only
+// accepts MASTER_*. The keyword is therefore derived from the cluster version
+// via product.NodeKeyword(c) rather than hardcoded.
 //
 // Constraint: MIRROR_DATA_DIRECTORY must list exactly as many paths as
 // DATA_DIRECTORY (one mirror per primary). gpinitsystem refuses to run otherwise.
@@ -437,9 +468,12 @@ func buildInitConfig(c *config.Cluster, hostPath string) (string, error) {
 	fmt.Fprintf(&b, "SEG_PREFIX=gpseg\n")
 	fmt.Fprintf(&b, "PORT_BASE=%d\n", c.InitDB.PrimaryPortBase)
 	fmt.Fprintf(&b, "declare -a DATA_DIRECTORY=(%s)\n", strings.Join(primaryDirs, " "))
-	fmt.Fprintf(&b, "COORDINATOR_HOSTNAME=%s\n", c.Coordinator.Hostname)
-	fmt.Fprintf(&b, "COORDINATOR_DIRECTORY=%s\n", c.DataDirs.CoordinatorDir)
-	fmt.Fprintf(&b, "COORDINATOR_PORT=%d\n", c.InitDB.CoordinatorPort)
+	// WHPG 6 uses MASTER_*; WHPG 7 uses COORDINATOR_*. GP6 does not accept
+	// the COORDINATOR_* spellings, so derive the keyword from the version.
+	kw := product.NodeKeyword(c)
+	fmt.Fprintf(&b, "%s_HOSTNAME=%s\n", kw, c.Coordinator.Hostname)
+	fmt.Fprintf(&b, "%s_DIRECTORY=%s\n", kw, c.DataDirs.CoordinatorDir)
+	fmt.Fprintf(&b, "%s_PORT=%d\n", kw, c.InitDB.CoordinatorPort)
 	fmt.Fprintf(&b, "TRUSTED_SHELL=ssh\n")
 	fmt.Fprintf(&b, "ENCODING=%s\n", c.InitDB.Encoding)
 	fmt.Fprintf(&b, "DATABASE_NAME=%s\n", c.InitDB.DBName)
@@ -485,7 +519,7 @@ func createExtraDatabases(ctx context.Context, coord *ssh.Client, c *config.Clus
 		// (CREATE DATABASE in a DO block) doesn't work because CREATE DATABASE
 		// can't be executed inside a transaction or a function body.
 		check := fmt.Sprintf(
-			`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && psql -p %[2]d -d %[3]s -X -t -A -c "select 1 from pg_database where datname = '"'"'%[4]s'"'"';" 2>&1'`,
+			`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && psql -p %[2]d -d %[3]s -X -t -A -c "select 1 from pg_database where datname = '"'"'%[4]s'"'"';" 2>&1'`,
 			c.AdminUser, c.InitDB.CoordinatorPort, c.InitDB.DBName, db)
 		out, err := coord.MustRun(ctx, check)
 		if err != nil {
@@ -496,7 +530,7 @@ func createExtraDatabases(ctx context.Context, coord *ssh.Client, c *config.Clus
 			continue
 		}
 		create := fmt.Sprintf(
-			`su - %[1]s -c 'source /usr/edb/whpg7/greenplum_path.sh && psql -p %[2]d -d %[3]s -X -c "CREATE DATABASE %[4]s OWNER %[1]s;" 2>&1'`,
+			`su - %[1]s -c 'source `+product.Home(c)+`/greenplum_path.sh && psql -p %[2]d -d %[3]s -X -c "CREATE DATABASE %[4]s OWNER %[1]s;" 2>&1'`,
 			c.AdminUser, c.InitDB.CoordinatorPort, c.InitDB.DBName, db)
 		out, err = coord.MustRun(ctx, create)
 		for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {

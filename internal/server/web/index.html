@@ -575,16 +575,15 @@ const STEP_META = {
   'datadirs':   { label: 'Data Directories',      desc: 'mkdir + chown coordinator/primary/mirror' },
   'verify':     { label: 'Cluster Verification',  desc: 'gpssh fan-out smoke test' },
   'initdb':     { label: 'Initialize Database',   desc: 'gpinitsystem · gpinitstandby' },
-  'resgroup':   { label: 'Resource Group Manager', desc: 'gp_resource_manager = group-v2 · gpstop -far' },
+  'prometheus': { label: 'Prometheus Server',     desc: 'metrics backend · remote-write receiver' },
+  'loki':       { label: 'Loki Server',           desc: 'log backend · /loki/api/v1/push' },
   'extensions': { label: 'Install Add-ons',       desc: 'addon_packages · extensions · dnf install · chown · CREATE EXTENSION' },
   'smoketest':  { label: 'Validate Installation', desc: 'psql · gp_segment_configuration · health' },
   'perftest':   { label: 'Performance Test',      desc: 'gpcheckperf disk + network benchmarks (optional)' },
-  'prometheus': { label: 'Prometheus Server',     desc: 'metrics backend · remote-write receiver' },
-  'loki':       { label: 'Loki Server',           desc: 'log backend · /loki/api/v1/push' },
   'collector':  { label: 'Observability Collector', desc: 'edb-whpg-observability-collector · alloy → Prometheus + Loki' },
   'wem':        { label: 'WHPG Enterprise Manager', desc: 'whpg-enterprise-manager · web portal · wem doctor' },
 };
-const STEP_ORDER = ['preflight','osprep','install','ssh-keys','datadirs','verify','initdb','resgroup','extensions','smoketest','perftest','prometheus','loki','collector','wem'];
+const STEP_ORDER = ['preflight','osprep','install','ssh-keys','datadirs','verify','initdb','extensions','smoketest','perftest','prometheus','loki','collector','wem'];
 
 function fmtTime(ts) {
   const d = new Date(ts);
@@ -634,8 +633,6 @@ const STEP_ICONS = {
   'extensions': Icon.package,
   'smoketest':  Icon.check,
   'perftest':   Icon.cog,
-  'prometheus': Icon.cog,
-  'loki':       Icon.cog,
   'collector':  Icon.database,
   'wem':        Icon.shield,
 };
@@ -669,6 +666,7 @@ function WizardTab() {
   const [primariesPerHost, setPrimariesPerHost] = useState(2);
   const [sshUser, setSshUser] = useState('root');
   const [sshKeyPath, setSshKeyPath] = useState('/root/.ssh/whpg_bootstrap');
+  const [whpgMajor, setWhpgMajor] = useState(7);
   const [osMajor, setOsMajor] = useState(9);
   const [allowRootEbs, setAllowRootEbs] = useState(true);
   const [includeVector, setIncludeVector] = useState(true);
@@ -678,6 +676,12 @@ function WizardTab() {
   const [pxfMinioAccess, setPxfMinioAccess] = useState('minioadmin');
   const [includePerftest, setIncludePerftest] = useState(true);
   const [includeWem, setIncludeWem] = useState(false);
+  const [includePrometheus, setIncludePrometheus] = useState(true);
+  const [prometheusInstallHost, setPrometheusInstallHost] = useState('');
+  const [prometheusPort, setPrometheusPort] = useState(9090);
+  const [includeLoki, setIncludeLoki] = useState(true);
+  const [lokiInstallHost, setLokiInstallHost] = useState('');
+  const [lokiPort, setLokiPort] = useState(3100);
   const [wemPromUrl, setWemPromUrl] = useState('http://prometheus.example.com:9090');
   const [wemLokiUrl, setWemLokiUrl] = useState('http://loki.example.com:3100');
 
@@ -739,6 +743,7 @@ function WizardTab() {
       primaries_per_host: parseInt(primariesPerHost, 10) || 2,
       ssh_user: sshUser,
       ssh_key_path: sshKeyPath,
+      whpg_major: parseInt(whpgMajor, 10),
       os_major: parseInt(osMajor, 10),
       allow_root_ebs: allowRootEbs,
       include_vector: includeVector,
@@ -750,6 +755,12 @@ function WizardTab() {
       include_wem: includeWem,
       wem_prometheus_url: wemPromUrl,
       wem_loki_url: wemLokiUrl,
+      include_prometheus: includeWem && includePrometheus,
+      prometheus_install_host: prometheusInstallHost,
+      prometheus_port: parseInt(prometheusPort, 10) || 9090,
+      include_loki: includeWem && includeLoki,
+      loki_install_host: lokiInstallHost,
+      loki_port: parseInt(lokiPort, 10) || 3100,
       // Build the full addon list: every checked known addon + every
       // user-added custom addon (with empty/whitespace strings filtered
       // out, those happen if the user hits "+" without typing anything).
@@ -1009,13 +1020,24 @@ function WizardTab() {
         ),
         el('div', { className: 'form-row' },
           el('div', { className: 'field' },
-            el('label', null, 'RHEL/Rocky major'),
+            el('label', null, 'WarehousePG major'),
+            el('select', {
+              value: whpgMajor,
+              onChange: e => setWhpgMajor(parseInt(e.target.value, 10)),
+            },
+              el('option', { value: 7 }, '7'),
+              el('option', { value: 6 }, '6')
+            )
+          ),
+          el('div', { className: 'field' },
+            el('label', null, 'RHEL/Rocky/OL major'),
             el('select', {
               value: osMajor,
               onChange: e => setOsMajor(parseInt(e.target.value, 10)),
             },
-              el('option', { value: 9 }, '9'),
-              el('option', { value: 8 }, '8')
+              el('option', { value: 9 }, '9 (WHPG 7)'),
+              el('option', { value: 8 }, '8 (WHPG 6 or 7)'),
+              el('option', { value: 7 }, '7 (WHPG 6)')
             )
           )
         ),
@@ -1038,8 +1060,26 @@ function WizardTab() {
         checkRow('gpcheckperf benchmarks', includePerftest, setIncludePerftest),
         checkRow('WEM (Enterprise Manager + Observability)', includeWem, setIncludeWem),
         includeWem && el('div', { style: { marginLeft: 24 } },
+          checkRow('Install a Prometheus server (metrics backend, runs before collector/wem)', includePrometheus, setIncludePrometheus),
+          includePrometheus && el('div', { className: 'form-row' },
+            fieldRow('Prometheus install host (blank = coordinator)', prometheusInstallHost, setPrometheusInstallHost),
+            el('div', { className: 'field' },
+              el('label', null, 'Prometheus port'),
+              el('input', { type: 'number', value: prometheusPort,
+                onChange: e => setPrometheusPort(parseInt(e.target.value, 10) || 9090) })
+            )
+          ),
+          checkRow('Install a Loki server (log backend — REQUIRED by the collector unless you have one)', includeLoki, setIncludeLoki),
+          includeLoki && el('div', { className: 'form-row' },
+            fieldRow('Loki install host (blank = coordinator)', lokiInstallHost, setLokiInstallHost),
+            el('div', { className: 'field' },
+              el('label', null, 'Loki port'),
+              el('input', { type: 'number', value: lokiPort,
+                onChange: e => setLokiPort(parseInt(e.target.value, 10) || 3100) })
+            )
+          ),
           el('div', { className: 'form-row' },
-            fieldRow('Prometheus URL', wemPromUrl, setWemPromUrl)
+            fieldRow('Prometheus query URL', wemPromUrl, setWemPromUrl)
           ),
           el('div', { className: 'form-row' },
             fieldRow('Loki URL', wemLokiUrl, setWemLokiUrl)

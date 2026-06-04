@@ -38,6 +38,7 @@ import (
 
 	"github.com/EnterpriseDB/whpg-deploy/internal/config"
 	"github.com/EnterpriseDB/whpg-deploy/internal/logx"
+	"github.com/EnterpriseDB/whpg-deploy/internal/product"
 	"github.com/EnterpriseDB/whpg-deploy/internal/ssh"
 )
 
@@ -62,6 +63,18 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 	coord := pool.Get(c.Coordinator.Address)
 	if coord == nil {
 		return fmt.Errorf("no SSH client to coordinator %q", c.Coordinator.Address)
+	}
+
+	// Package-manager + RPM downloader differ by OS major: dnf / "dnf
+	// download" on EL8/EL9, yum / yumdownloader on EL7. yumdownloader ships
+	// in yum-utils, which may not be present on a minimal EL7 box, so make
+	// sure it's there before we rely on it.
+	pm := product.PkgMgr(c)
+	dl := product.PkgDownloader(c)
+	if c.EDB.OSMajor <= 7 {
+		if _, err := coord.MustRun(ctx, `command -v yumdownloader >/dev/null 2>&1 || yum -y install yum-utils 2>&1 | tail -3`); err != nil {
+			return fmt.Errorf("install yum-utils (for yumdownloader) on coordinator: %w", err)
+		}
 	}
 
 	// Pull required env vars from the process environment NOW (env.Load()
@@ -129,13 +142,13 @@ curl -1sSLf %q | bash`,
 		// Use dnf download but scope to the airgapped repo only.
 		dlCmd = fmt.Sprintf(`cd /home/%s && `+
 			`rm -f edb-whpg-observability-collector*.rpm && `+
-			`dnf download -y --disablerepo='*' --enablerepo='whpg-airgapped*' edb-whpg-observability-collector && `+
+			`%s --disablerepo='*' --enablerepo='whpg-airgapped*' edb-whpg-observability-collector && `+
 			`ls -la edb-whpg-observability-collector*.rpm`,
-			c.AdminUser)
+			c.AdminUser, dl)
 	default: // online
 		dlCmd = `cd /home/` + c.AdminUser + ` && ` +
 			`rm -f edb-whpg-observability-collector*.rpm && ` +
-			`dnf download -y edb-whpg-observability-collector && ` +
+			dl + ` edb-whpg-observability-collector && ` +
 			`ls -la edb-whpg-observability-collector*.rpm`
 	}
 	if out, err := coord.MustRun(ctx, dlCmd); err != nil {
@@ -197,7 +210,7 @@ echo "all_hosts written ($(wc -l < /home/%s/all_hosts) entries)"'`,
 	}
 	if _, err := coord.MustRun(ctx,
 		`cd /home/`+c.AdminUser+` && `+
-			fmt.Sprintf(`dnf install -y %s edb-whpg-observability-collector*.rpm 2>&1 | tail -5`, dnfScope)); err != nil {
+			fmt.Sprintf(`%s install -y %s edb-whpg-observability-collector*.rpm 2>&1 | tail -5`, pm, dnfScope)); err != nil {
 		return fmt.Errorf("install collector on coordinator: %w", err)
 	}
 	log.Info(fmt.Sprintf("│ [%s] installed", c.Coordinator.Address))
@@ -234,9 +247,9 @@ echo "all_hosts written ($(wc -l < /home/%s/all_hosts) entries)"'`,
 			// Install directly from the host's local repo. No scp.
 			log.Info(fmt.Sprintf("│ [%s] dnf install from local repo...", h))
 			install = fmt.Sprintf(
-				`ssh -o StrictHostKeyChecking=accept-new root@%s `+
-					`'dnf install -y --disablerepo="*" --enablerepo="whpg-airgapped-local" `+
-					`edb-whpg-observability-collector 2>&1 | tail -5'`, h)
+				`ssh -o StrictHostKeyChecking=no root@%s `+
+					`'%s install -y --disablerepo="*" --enablerepo="whpg-airgapped-local" `+
+					`edb-whpg-observability-collector 2>&1 | tail -5'`, h, pm)
 		default:
 			// Online + airgapped_http: scp from coord then dnf install on remote.
 			log.Info(fmt.Sprintf("│ [%s] scp + dnf install...", h))
@@ -248,10 +261,10 @@ echo "all_hosts written ($(wc -l < /home/%s/all_hosts) entries)"'`,
 			// pre-scp rm always works.
 			install = fmt.Sprintf(
 				`set -e
-ssh -o StrictHostKeyChecking=accept-new root@%[3]s 'rm -f /tmp/%[2]s'
-scp -o StrictHostKeyChecking=accept-new /home/%[1]s/%[2]s root@%[3]s:/tmp/%[2]s
-ssh -o StrictHostKeyChecking=accept-new root@%[3]s 'dnf install -y %[4]s /tmp/%[2]s 2>&1 | tail -5 && rm -f /tmp/%[2]s'`,
-				c.AdminUser, rpmName, h, dnfScope)
+ssh -o StrictHostKeyChecking=no root@%[3]s 'rm -f /tmp/%[2]s'
+scp -o StrictHostKeyChecking=no /home/%[1]s/%[2]s root@%[3]s:/tmp/%[2]s
+ssh -o StrictHostKeyChecking=no root@%[3]s '%[5]s install -y %[4]s /tmp/%[2]s 2>&1 | tail -5 && rm -f /tmp/%[2]s'`,
+				c.AdminUser, rpmName, h, dnfScope, pm)
 		}
 		if out, err := coord.MustRun(ctx, install); err != nil {
 			return fmt.Errorf("install collector on %s: %w", h, err)
