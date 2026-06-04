@@ -5,12 +5,15 @@
 # Tears down a whpg-deploy cluster on the configured hosts so the next
 # pipeline run starts from a clean state. By default it removes EVERYTHING
 # managed by the deployer:
-#   - running processes (gpadmin, postgres, pxf, alloy, wem, seafowl)
+#   - running processes (gpadmin, postgres, pxf, alloy, wem, seafowl, prometheus, loki)
 #   - WHPG + extension + observability + WEM RPM packages
 #   - data directories (coordinator + primaries + mirrors + PXF base)
 #   - generated /etc/yum.repos.d/whpg-airgapped*.repo + gpsupp .repo files
 #   - whpg-deploy-managed config (/etc/wem, /etc/sudoers.d/gpadmin,
 #     /var/lib/whpg-observability-collector, /etc/alloy)
+#   - the Prometheus + Loki servers installed by the prometheus/loki steps
+#     (units, binaries in /usr/local/bin, /etc/{prometheus,loki},
+#     /var/lib/{prometheus,loki}, and the prometheus/loki service users)
 #   - locks + sockets in /tmp
 #   - the local whpg-deploy CLI cluster.sav state file
 #
@@ -149,9 +152,11 @@ for h in $HOSTS; do
     set +e
 
     # Graceful first
-    systemctl stop wem      2>/dev/null
-    systemctl stop alloy    2>/dev/null
-    systemctl stop seafowl  2>/dev/null
+    systemctl stop wem        2>/dev/null
+    systemctl stop alloy      2>/dev/null
+    systemctl stop seafowl    2>/dev/null
+    systemctl stop prometheus 2>/dev/null
+    systemctl stop loki       2>/dev/null
 
     # PXF + database — graceful then hard
     pkill -TERM -u $ADMIN_USER  2>/dev/null
@@ -165,9 +170,11 @@ for h in $HOSTS; do
     pkill -9 -f pxf          2>/dev/null
 
     # Disable services so they don't restart on reboot during testing
-    systemctl disable wem      2>/dev/null
-    systemctl disable alloy    2>/dev/null
-    systemctl disable seafowl  2>/dev/null
+    systemctl disable wem        2>/dev/null
+    systemctl disable alloy      2>/dev/null
+    systemctl disable seafowl    2>/dev/null
+    systemctl disable prometheus 2>/dev/null
+    systemctl disable loki       2>/dev/null
 
     echo \"  [\$(hostname)] processes stopped\"
   " || echo "  ⚠ $h: ssh or stop step had errors (continuing)"
@@ -271,6 +278,18 @@ if [[ "$KEEP_CONFIG" != "1" ]]; then
              /etc/alloy \
              /var/lib/whpg-observability-collector \
              /var/log/wem
+
+      # Prometheus + Loki servers (installed by the prometheus/loki pipeline
+      # steps as tarball/zip, not RPMs — so removed explicitly): systemd units,
+      # binaries, config, data, and the dedicated service users.
+      rm -f  /etc/systemd/system/prometheus.service \
+             /etc/systemd/system/loki.service
+      rm -rf /etc/prometheus /var/lib/prometheus /opt/prometheus /opt/prometheus-* \
+             /etc/loki       /var/lib/loki
+      rm -f  /usr/local/bin/prometheus /usr/local/bin/promtool /usr/local/bin/loki
+      systemctl daemon-reload 2>/dev/null
+      userdel prometheus 2>/dev/null; groupdel prometheus 2>/dev/null
+      userdel loki       2>/dev/null; groupdel loki       2>/dev/null
 
       # sudoers entries we added
       rm -f /etc/sudoers.d/gpadmin

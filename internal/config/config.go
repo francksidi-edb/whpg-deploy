@@ -440,7 +440,8 @@ type Prometheus struct {
 	// to install Prometheus on. Default: the coordinator address.
 	InstallHost string `yaml:"install_host,omitempty"`
 
-	// ListenPort is the TCP port Prometheus binds. Default 9090.
+	// ListenPort is the TCP port Prometheus binds. Default 9091 (9090 is
+	// taken by seafowl/pgaa on WHPG).
 	ListenPort int `yaml:"listen_port,omitempty"`
 
 	// ScrapeInterval / RetentionTime are passed to prometheus.yml and the
@@ -584,7 +585,11 @@ func Load(path string) (*Cluster, error) {
 			p.InstallHost = c.Coordinator.Address
 		}
 		if p.ListenPort == 0 {
-			p.ListenPort = 9090
+			// 9091, not 9090: on WHPG the seafowl query engine behind pgaa
+			// (EDB Postgres Analytics Accelerator) binds 127.0.0.1:9090, so a
+			// Prometheus default of 9090 collides and fails to bind. Operators
+			// can still override listen_port explicitly.
+			p.ListenPort = 9091
 		}
 		if p.ScrapeInterval == "" {
 			p.ScrapeInterval = "15s"

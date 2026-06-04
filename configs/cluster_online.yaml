@@ -140,7 +140,7 @@ prometheus:
   enabled: true
   version: "2.55.1"
   # install_host: node1          # default: the coordinator
-  listen_port: 9090
+  listen_port: 9091
   retention_time: 15d
   enable_remote_write_receiver: true
   # tarball_path: /var/local/prometheus-2.55.1.linux-amd64.tar.gz   # air-gapped
@@ -160,11 +160,11 @@ wem:
   port: 8080                                # WEM portal listen port (on node1)
 
   # Query URLs — used by WEM to read metrics + logs at display time
-  prometheus_url: "http://172.31.26.242:9090"
+  prometheus_url: "http://172.31.26.242:9091"
   loki_url: "http://172.31.26.242:3100"
 
   # Push URLs — used by the Collector (alloy) to write metrics + logs
-  prometheus_remote_write_url: "http://172.31.26.242:9090/api/v1/write"
+  prometheus_remote_write_url: "http://172.31.26.242:9091/api/v1/write"
   loki_endpoint: "http://172.31.26.242:3100/loki/api/v1/push"
 
   # Alertmanager — same host, default port 9093
