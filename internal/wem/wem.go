@@ -109,7 +109,15 @@ func Run(ctx context.Context, pool *ssh.Pool, c *config.Cluster, log logx.Logger
 	if whpgPassword == "" {
 		return fmt.Errorf("$%s is not set — needed for WEM's WHPG connection (add to .env)", pwEnv)
 	}
-	adminPassword := os.Getenv(adminPwEnv)  // may be empty — auto-generation kicks in
+	adminPassword := os.Getenv(adminPwEnv)
+	if adminPassword == "" {
+		// Don't leave this empty. WEM's "auto-generate" path writes the
+		// generated password back to /etc/wem/admin.pw, which fails because the
+		// non-root service user can't create a file in root-owned /etc/wem
+		// ("permission denied"), so setup never completes. Default to a known
+		// password (operators can change it in the WEM UI afterwards).
+		adminPassword = "admin"
+	}
 	anthropicKey := os.Getenv(anthropicEnv) // may be empty — AI Assistant just stays disabled
 
 	// 1. Make sure the gpsupp repo is configured. ONLINE MODE ONLY.
@@ -256,9 +264,37 @@ WHPG_EOF
 # embedding the secret in the heredoc above.
 echo "WEM_COOKIE_SECRET=${COOKIE_SECRET}" >> /etc/wem/wem.conf
 
+# WEM reads the admin password from the WEM_ADMIN_PASSWORD env var; the
+# WEM_ADMIN_PASSWORD_FILE var is NOT honored by 'wem setup --non-interactive'
+# (it requires WEM_ADMIN_PASSWORD or the --wem-admin-password-file flag). Write
+# it directly so non-interactive setup succeeds. admin.pw is kept for reference.
+if [ -n "$ADMIN_PW" ]; then
+  echo "WEM_ADMIN_PASSWORD=${ADMIN_PW}" >> /etc/wem/wem.conf
+fi
+
 chown root:root /etc/wem/wem.conf
 chmod 600 /etc/wem/wem.conf
-echo "wem.conf written ($(wc -l < /etc/wem/wem.conf) lines)"`,
+
+# The wem.service ExecStartPre runs 'wem setup' as the unit's User= — a non-root
+# service account created by the RPM. systemd reads wem.conf as root and injects
+# it as environment, but the wem binary opens admin.pw (WEM_ADMIN_PASSWORD_FILE)
+# directly as that user. If it's left root:root 0600 the service user can't read
+# it, 'wem setup' fails, and the unit never starts. Chown the credential files to
+# the service user. Parse User=/Group= without --value (absent on EL7 systemd
+# 219); fall back to root when unset (the unit then runs as root, ownership moot).
+WEM_SVC_USER=$(systemctl show wem -p User 2>/dev/null | cut -d= -f2 || true)
+[ -z "$WEM_SVC_USER" ] && WEM_SVC_USER=root
+WEM_SVC_GROUP=$(systemctl show wem -p Group 2>/dev/null | cut -d= -f2 || true)
+[ -z "$WEM_SVC_GROUP" ] && WEM_SVC_GROUP="$WEM_SVC_USER"
+# Give the service user ownership of /etc/wem so that, even if WEM decides to
+# (re)generate admin.pw, it can create/replace the file rather than failing with
+# "permission denied". wem.conf stays root:root 0600 (systemd reads it as root).
+chown "$WEM_SVC_USER":"$WEM_SVC_GROUP" /etc/wem
+chmod 750 /etc/wem
+for f in /etc/wem/admin.pw /etc/wem/.cookie_secret; do
+  if [ -f "$f" ]; then chown "$WEM_SVC_USER":"$WEM_SVC_GROUP" "$f" && chmod 600 "$f"; fi
+done
+echo "wem.conf written ($(wc -l < /etc/wem/wem.conf) lines); credentials owned by ${WEM_SVC_USER}"`,
 		adminPassword, wemConfBody)
 
 	if out, err := coord.MustRun(ctx, confCmd); err != nil {
@@ -370,3 +406,5 @@ systemctl is-active wem 2>&1 || true`
 	}
 	return nil
 }
+
+

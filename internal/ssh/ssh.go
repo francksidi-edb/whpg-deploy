@@ -1,6 +1,7 @@
 package ssh
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
@@ -107,6 +108,50 @@ func (c *Client) MustRun(ctx context.Context, cmd string) (string, error) {
 		return r.Stdout, fmt.Errorf("[%s] %q: %v\nstderr: %s", c.host, cmd, r.ExitErr, r.Stderr)
 	}
 	return r.Stdout, nil
+}
+
+// RunStream runs cmd and calls onLine for each line of combined stdout+stderr
+// as it is produced, so long-running remote commands (e.g. deploy-observability,
+// which ssh's to every host and can take minutes) show live progress instead of
+// going silent until they exit. Stdin is left unset, so the remote command sees
+// EOF on stdin and can never block waiting for input. Returns the command's
+// exit error, if any.
+func (c *Client) RunStream(ctx context.Context, cmd string, onLine func(string)) error {
+	c.logCmd(cmd)
+	sess, err := c.cli.NewSession()
+	if err != nil {
+		return err
+	}
+	defer sess.Close()
+
+	pr, pw := io.Pipe()
+	sess.Stdout = pw
+	sess.Stderr = pw
+
+	scanDone := make(chan struct{})
+	go func() {
+		sc := bufio.NewScanner(pr)
+		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		for sc.Scan() {
+			onLine(sc.Text())
+		}
+		close(scanDone)
+	}()
+
+	runErr := make(chan error, 1)
+	go func() { runErr <- sess.Run(cmd) }()
+
+	select {
+	case <-ctx.Done():
+		_ = sess.Signal(ssh.SIGKILL)
+		_ = pw.Close()
+		<-scanDone
+		return ctx.Err()
+	case e := <-runErr:
+		_ = pw.Close()
+		<-scanDone
+		return e
+	}
 }
 
 // Put uploads content to a remote path via the `install -m MODE /dev/stdin PATH` pattern.
@@ -295,3 +340,5 @@ func (p *Pool) FanOut(ctx context.Context, concurrency int, fn func(ctx context.
 	}
 	return g.Wait()
 }
+
+

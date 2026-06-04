@@ -352,23 +352,16 @@ visudo -c -f /etc/sudoers.d/gpadmin >/dev/null && echo "sudoers OK on $(hostname
 	// Running this as root would fail with "Permission denied
 	// (publickey)" because root doesn't have gpadmin's SSH keys.
 	log.Info("─── 6/7 run deploy-observability (as gpadmin) ─")
+	log.Info("│ deploy-observability ssh's to every host to configure alloy — this can take a few minutes per host; streaming its output below")
 	deployCmd := `cd /var/lib/whpg-observability-collector && ` +
 		`su - gpadmin -c 'cd /var/lib/whpg-observability-collector && ` +
-		`./deploy-observability' 2>&1 | tail -30`
-	if out, err := coord.MustRun(ctx, deployCmd); err != nil {
-		// Print output even on failure to help diagnose
-		for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
-			if strings.TrimSpace(line) != "" {
-				log.Info("│ " + line)
-			}
+		`./deploy-observability' 2>&1`
+	if err := coord.RunStream(ctx, deployCmd, func(line string) {
+		if strings.TrimSpace(line) != "" {
+			log.Info("│ " + line)
 		}
+	}); err != nil {
 		return fmt.Errorf("deploy-observability: %w", err)
-	} else {
-		for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
-			if strings.TrimSpace(line) != "" {
-				log.Info("│ " + line)
-			}
-		}
 	}
 
 	// 7. Verify alloy is active on every host. We poll briefly because
@@ -453,3 +446,5 @@ func plural(n int) string {
 	}
 	return "s"
 }
+
+
